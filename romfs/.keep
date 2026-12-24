@@ -1,0 +1,2 @@
+# Placeholder file so elf2nro --romfsdir packages a valid RomFS image.
+# Optional custom font slot: romfs:/fonts/default.ttf

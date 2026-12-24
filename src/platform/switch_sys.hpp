@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+#include <cstdint>
+#include <string>
+
+namespace sys {
+
+struct Status {
+    bool     wifiConnected = false;
+    uint32_t wifiStrength  = 0;      // 0..3
+    bool     batteryKnown  = false;
+    uint32_t batteryPct    = 0;
+    bool     charging      = false;
+    double   sdFreeGB      = -1.0;   // < 0 = unknown
+    int      hour = 0, minute = 0;
+    bool     clockKnown    = false;
+};
+
+// Initialise optional system services (psm, nifm, pl). Never fatal.
+void init();
+void exit();
+
+// True if running as an Application (title takeover / "hold R") = full RAM.
+bool isFullRam();
+// Human readable applet type for diagnostics.
+const char* appletTypeName();
+
+// Polls battery / wifi / SD / clock. Cheap; call ~1 Hz.
+void poll(Status& st);
+
+// Shared fonts (pl:u). Returns false if unavailable (e.g. some emulators).
+bool sharedFont(int type, const void** data, size_t* size);
+
+// True when launched from hbloader / hbmenu (envSetNextLoad usable).
+bool canChainload();
+
+} // namespace sys

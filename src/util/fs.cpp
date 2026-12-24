@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "util/fs.hpp"
+
+#include <cerrno>
+#include <cstdio>
+#include <cstring>
+#include <dirent.h>
+#include <sys/stat.h>
+
+namespace fsx {
+
+bool exists(const std::string& path) {
+    struct stat st;
+    return stat(path.c_str(), &st) == 0;
+}
+
+bool isDir(const std::string& path) {
+    struct stat st;
+    return stat(path.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
+}
+
+bool isFile(const std::string& path) {
+    struct stat st;
+    return stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode);
+}
+
+int countFiles(const std::string& dir) {
+    DIR* d = opendir(dir.c_str());
+    if (!d) return -1;
+    int n = 0;
+    while (struct dirent* e = readdir(d)) {
+        if (e->d_name[0] == '.') continue;
+        if (isFile(dir + "/" + e->d_name)) ++n;
+    }
+    closedir(d);
+    return n;
+}
+
+bool mkdirs(const std::string& path) {
+    // Skip the device prefix ("sdmc:/").
+    size_t start = path.find(":/");
+    start = (start == std::string::npos) ? 1 : start + 2;
+    for (size_t i = start; i <= path.size(); ++i) {
+        if (i == path.size() || path[i] == '/') {
+            std::string part = path.substr(0, i);
+            if (part.empty() || part.back() == ':') continue;
+            if (mkdir(part.c_str(), 0777) != 0 && errno != EEXIST) {
+                if (!isDir(part)) return false;
+            }
+        }
+    }
+    return isDir(path);
+}
+
+std::vector<std::string> tailLines(const std::string& path, size_t maxBytes, size_t maxLines) {
+    std::vector<std::string> lines;
+    FILE* f = fopen(path.c_str(), "rb");
+    if (!f) return lines;
+
+    fseek(f, 0, SEEK_END);
+    long size = ftell(f);
+    long start = size > (long)maxBytes ? size - (long)maxBytes : 0;
+    fseek(f, start, SEEK_SET);
+
+    std::string buf;
+    buf.resize((size_t)(size - start));
+    size_t got = buf.empty() ? 0 : fread(&buf[0], 1, buf.size(), f);
+    fclose(f);
+    buf.resize(got);
+
+    // Drop a partial first line if we started mid-file.
+    size_t pos = 0;
+    if (start > 0) {
+        size_t nl = buf.find('\n');
+        pos = (nl == std::string::npos) ? buf.size() : nl + 1;
+    }
+
+    while (pos < buf.size()) {
+        size_t nl = buf.find('\n', pos);
+        if (nl == std::string::npos) nl = buf.size();
+        std::string line = buf.substr(pos, nl - pos);
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        // Replace tabs / control chars so the renderer never chokes.
+        for (char& c : line) {
+            if (c == '\t') c = ' ';
+            else if ((unsigned char)c < 0x20) c = '?';
+        }
+        lines.push_back(std::move(line));
+        pos = nl + 1;
+    }
+    // Trim trailing empty lines.
+    while (!lines.empty() && lines.back().empty()) lines.pop_back();
+    if (lines.size() > maxLines) lines.erase(lines.begin(), lines.end() - (long)maxLines);
+    return lines;
+}
+
+bool readAll(const std::string& path, std::string& out, size_t maxBytes) {
+    FILE* f = fopen(path.c_str(), "rb");
+    if (!f) return false;
+    fseek(f, 0, SEEK_END);
+    long size = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (size < 0 || (size_t)size > maxBytes) {
+        fclose(f);
+        return false;
+    }
+    out.resize((size_t)size);
+    size_t got = size ? fread(&out[0], 1, (size_t)size, f) : 0;
+    fclose(f);
+    out.resize(got);
+    return true;
+}
+
+bool atomicWrite(const std::string& path, const std::string& data) {
+    const std::string tmp = path + ".tmp";
+    remove(tmp.c_str());
+
+    FILE* f = fopen(tmp.c_str(), "wb");
+    if (!f) return false;
+    bool ok = fwrite(data.data(), 1, data.size(), f) == data.size();
+    ok = (fflush(f) == 0) && ok;
+    ok = (fclose(f) == 0) && ok;
+    if (!ok) {
+        remove(tmp.c_str());
+        return false;
+    }
+
+    // fsdev: rename() fails with EEXIST if destination exists -> remove first.
+    if (remove(path.c_str()) != 0 && errno != ENOENT && exists(path)) {
+        remove(tmp.c_str());
+        return false;
+    }
+    if (rename(tmp.c_str(), path.c_str()) != 0) {
+        remove(tmp.c_str());
+        return false;
+    }
+    return true;
+}
+
+} // namespace fsx

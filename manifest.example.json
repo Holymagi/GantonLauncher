@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-12-26T00:00:00Z",
+  "policy": "100% Free, GPL-3.0-or-later, Strictly BYOA (binaries & symbols only)",
+  "launcher": {
+    "version": "0.2.0",
+    "nro_url": "https://github.com/Holymagi/GantonLauncher/releases/download/v0.2.0/GantonLauncher.nro",
+    "nro_sha256": "REPLACE_WITH_64_HEX_SHA256"
+  },
+  "games": [
+    {
+      "id": "carlnx",
+      "title": "CarlNX",
+      "subtitle": "GTA: San Andreas (PC v1.0)",
+      "repo": "Holymagi/CarlNX",
+      "install_dir": "sdmc:/switch/CarlNX",
+      "vanilla_nro": "sdmc:/switch/CarlNX/gta_sa.nro",
+      "modded_nro": "sdmc:/switch/CarlNX/CarlNX-ASI.nro",
+      "symbols_file": "sdmc:/switch/CarlNX/gta_sa.elf.symbols.txt",
+      "requires_full_ram": true,
+      "byoa_required_dirs": [
+        "anim",
+        "audio",
+        "data",
+        "models",
+        "text"
+      ],
+      "latest": {
+        "version": "0.8.1",
+        "tag": "v0.8.1",
+        "channel": "BETA",
+        "changelog_short": "Proper 16:9 Widescreen Fix, Memory/Streaming Audit, Mission Selector & Cutscene Skins.",
+        "artifacts": [
+          {
+            "name": "gta_sa.nro",
+            "dest": "sdmc:/switch/CarlNX/gta_sa.nro",
+            "url": "https://github.com/Holymagi/CarlNX/releases/download/v0.8.1/gta_sa.nro",
+            "sha256": "REPLACE_WITH_64_HEX_SHA256"
+          },
+          {
+            "name": "gta_sa.elf.symbols.txt",
+            "dest": "sdmc:/switch/CarlNX/gta_sa.elf.symbols.txt",
+            "url": "https://github.com/Holymagi/CarlNX/releases/download/v0.8.1/gta_sa.elf.symbols.txt",
+            "sha256": "REPLACE_WITH_64_HEX_SHA256",
+            "optional": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "super3dxplus_nx",
+      "title": "Super3DX+NX",
+      "subtitle": "WMMT 3DX+",
+      "repo": "Holymagi/Super3DXPlus-NX",
+      "install_dir": "sdmc:/switch/Super3DXPlus-NX",
+      "vanilla_nro": "sdmc:/switch/Super3DXPlus-NX/Super3DXPlus-NX.nro",
+      "requires_full_ram": true,
+      "byoa_required_dirs": [],
+      "latest": {
+        "version": "1.0.2",
+        "tag": "v1.0.2",
+        "channel": "STABLE",
+        "changelog_short": "Stability & control refinements.",
+        "artifacts": [
+          {
+            "name": "Super3DXPlus-NX.nro",
+            "dest": "sdmc:/switch/Super3DXPlus-NX/Super3DXPlus-NX.nro",
+            "url": "https://github.com/Holymagi/Super3DXPlus-NX/releases/download/v1.0.2/Super3DXPlus-NX.nro",
+            "sha256": "REPLACE_WITH_64_HEX_SHA256"
+          }
+        ]
+      }
+    },
+    {
+      "id": "reborn3dxplus",
+      "title": "reborn3DX+",
+      "subtitle": "Coming Soon",
+      "repo": "Holymagi/reborn3DXPlus",
+      "install_dir": "sdmc:/switch/reborn3DXPlus",
+      "vanilla_nro": "sdmc:/switch/reborn3DXPlus/reborn3DXPlus.nro",
+      "requires_full_ram": true,
+      "byoa_required_dirs": [],
+      "latest": null
+    }
+  ]
+}
