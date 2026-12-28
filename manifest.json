@@ -35,7 +35,7 @@
             "name": "gta_sa.nro",
             "dest": "sdmc:/switch/CarlNX/gta_sa.nro",
             "url": "https://github.com/Holymagi/CarlNX/releases/download/v0.8.1/gta_sa.nro",
-            "sha256": "ae150c63b2a76fe23865b81c3cce6e9d658e01c65f33cb264db4129d98a8ba6f"
+            "sha256": "c85fb50cc464f137fd0fa674588485a939265b43416a0e0308302beb3c814285"
           }
         ]
       }
