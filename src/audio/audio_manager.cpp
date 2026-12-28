@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "audio/audio_manager.hpp"
 
+#include "audio/pcm_stream.hpp"
 #include "util/fs.hpp"
 
-#include <FLAC/metadata.h>
 #include <SDL2/SDL.h>
 #include <mpg123.h>
 #include <opus/opusfile.h>
@@ -19,85 +19,116 @@
 
 namespace {
 
+constexpr size_t kMaxTracks = 2000;
+constexpr int kMaxFolderDepth = 3;     // music/Artist/Album/Disc
+
 std::string toLower(std::string s) {
     for (char& c : s) c = (char)std::tolower((unsigned char)c);
     return s;
 }
 
-std::string extLower(const std::string& filename) {
-    size_t dot = filename.find_last_of('.');
-    if (dot == std::string::npos || dot + 1 >= filename.size()) return {};
-    return toLower(filename.substr(dot + 1));
+int toMixVol(int pct) {
+    return (std::max(0, std::min(100, pct)) * MIX_MAX_VOLUME + 50) / 100;
 }
 
-std::string stripExt(const std::string& filename) {
-    size_t dot = filename.find_last_of('.');
-    if (dot == std::string::npos || dot == 0) return filename;
-    return filename.substr(0, dot);
+// False for files that are not music at all (covers, playlists, lyrics...).
+bool audioFormat(const std::string& name, AudioFmt& fmt) {
+    const size_t dot = name.find_last_of('.');
+    if (dot == std::string::npos || dot == 0) return false;
+    const std::string ext = toLower(name.substr(dot + 1));
+    if (ext == "mp3") fmt = AudioFmt::MP3;
+    else if (ext == "ogg" || ext == "oga") fmt = AudioFmt::OGG;
+    else if (ext == "wav") fmt = AudioFmt::WAV;
+    else if (ext == "flac") fmt = AudioFmt::FLAC;
+    else if (ext == "opus") fmt = AudioFmt::OPUS;
+    else if (ext == "m4a" || ext == "aac" || ext == "wma" || ext == "aiff" || ext == "aif") fmt = AudioFmt::Other;
+    else return false;
+    return true;
 }
 
-bool isIgnoredMetaFile(const std::string& name) {
-    if (name.empty() || name[0] == '.') return true;
-    std::string low = toLower(name);
-    return low == "desktop.ini" || low == "thumbs.db" || low == ".ds_store" ||
-           low == "readme.txt";
-}
-
-uint16_t readLE16(const uint8_t* p) {
-    return (uint16_t)(p[0] | (uint16_t(p[1]) << 8));
-}
-
-uint32_t readLE32(const uint8_t* p) {
-    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) |
-           ((uint32_t)p[3] << 24);
-}
-
-double probeWavDuration(const std::string& path) {
-    FILE* f = std::fopen(path.c_str(), "rb");
-    if (!f) return -1.0;
-
-    uint8_t riff[12];
-    if (std::fread(riff, 1, 12, f) != 12 || std::memcmp(riff, "RIFF", 4) != 0 ||
-        std::memcmp(riff + 8, "WAVE", 4) != 0) {
-        std::fclose(f);
-        return -1.0;
-    }
-
-    uint32_t byteRate = 0;
-    uint32_t dataBytes = 0;
-    for (int iter = 0; iter < 16; ++iter) {
-        uint8_t chdr[8];
-        if (std::fread(chdr, 1, 8, f) != 8) break;
-        uint32_t csize = readLE32(chdr + 4);
-        long nextPos = std::ftell(f) + (long)csize + (long)(csize & 1u);
-
-        if (std::memcmp(chdr, "fmt ", 4) == 0 && csize >= 16) {
-            uint8_t fmt[16];
-            if (std::fread(fmt, 1, 16, f) == 16) {
-                (void)readLE16(fmt);
-                byteRate = readLE32(fmt + 8);
-            }
-        } else if (std::memcmp(chdr, "data", 4) == 0) {
-            dataBytes = csize;
+// Reads the length of a compressed file. False if it contains no decodable audio at all, which
+// the mixer itself only notices while playing (it opens any .mp3 without looking inside).
+bool probeCompressed(const std::string& path, AudioFmt fmt, double& sec) {
+    sec = -1.0;
+    if (fmt == AudioFmt::OGG) {
+        FILE* f = fopen(path.c_str(), "rb");
+        if (!f) return false;
+        OggVorbis_File vf;
+        if (ov_open(f, &vf, nullptr, 0) != 0) {
+            fclose(f);
+            return false;
         }
-
-        if (byteRate > 0 && dataBytes > 0) break;
-        if (std::fseek(f, nextPos, SEEK_SET) != 0) break;
+        const ogg_int64_t ms = ov_time_total(&vf, -1);
+        ov_clear(&vf); // closes `f`
+        if (ms > 0) sec = (double)ms / 1000.0;
+        return true;
     }
-
-    std::fclose(f);
-    if (byteRate > 0 && dataBytes > 0) {
-        return (double)dataBytes / (double)byteRate;
+    if (fmt == AudioFmt::OPUS) {
+        int err = 0;
+        OggOpusFile* of = op_open_file(path.c_str(), &err);
+        if (!of) return false;
+        const ogg_int64_t pcm = op_pcm_total(of, -1);
+        op_free(of);
+        if (pcm > 0) sec = (double)pcm / 48000.0;
+        return true;
     }
-    return -1.0;
+    mpg123_handle* mh = mpg123_new(nullptr, nullptr);
+    if (!mh) return false;
+    long rate = 0;
+    int ch = 0, enc = 0;
+    const bool ok = mpg123_open(mh, path.c_str()) == MPG123_OK &&
+                    mpg123_getformat(mh, &rate, &ch, &enc) == MPG123_OK && rate > 0;
+    if (ok) {
+        const off_t samples = mpg123_length(mh);
+        if (samples > 0) sec = (double)samples / (double)rate;
+    }
+    mpg123_close(mh);
+    mpg123_delete(mh);
+    return ok;
+}
+
+// The mixer closes the stream itself when loading fails.
+Mix_Music* loadAs(const std::string& path, Mix_MusicType type) {
+    SDL_RWops* rw = SDL_RWFromFile(path.c_str(), "rb");
+    return rw ? Mix_LoadMUSType_RW(rw, type, 1) : nullptr;
+}
+
+Mix_Music* openMusic(const std::string& path, AudioFmt fmt, SDL_RWops*& pcm, double& sec) {
+    pcm = nullptr;
+    sec = -1.0;
+    if (fmt == AudioFmt::WAV || fmt == AudioFmt::FLAC) {
+        pcm::Info info;
+        SDL_RWops* rw = pcm::open(path, fmt == AudioFmt::FLAC, info);
+        Mix_Music* m = rw ? Mix_LoadMUSType_RW(rw, MUS_WAV, 1) : nullptr;
+        if (m) {
+            pcm = rw;
+            sec = info.durationSec;
+        }
+        return m;
+    }
+    if (fmt == AudioFmt::MP3) {
+        return probeCompressed(path, fmt, sec) ? loadAs(path, MUS_MP3) : nullptr;
+    }
+    // .ogg files may contain Opus and the other way round
+    const AudioFmt other = fmt == AudioFmt::OGG ? AudioFmt::OPUS : AudioFmt::OGG;
+    for (AudioFmt f : {fmt, other}) {
+        if (!probeCompressed(path, f, sec)) continue;
+        return loadAs(path, f == AudioFmt::OGG ? MUS_OGG : MUS_OPUS);
+    }
+    return nullptr;
+}
+
+// Accepts "/switch/x/", "switch\\x" or "sdmc:/switch/x" from launcher.ini.
+std::string normalizedDir(std::string d) {
+    for (char& c : d) {
+        if (c == '\\') c = '/';
+    }
+    if (d.find(":/") == std::string::npos) d = (d[0] == '/' ? "sdmc:" : "sdmc:/") + d;
+    while (d.size() > 1 && d.back() == '/' && d[d.size() - 2] != ':') d.pop_back();
+    return d;
 }
 
 } // namespace
-
-int AudioManager::pctToMixVol(int pct) {
-    pct = std::max(0, std::min(100, pct));
-    return (pct * MIX_MAX_VOLUME + 50) / 100;
-}
 
 const char* AudioManager::formatBadge(AudioFmt fmt) {
     switch (fmt) {
@@ -106,546 +137,471 @@ const char* AudioManager::formatBadge(AudioFmt fmt) {
         case AudioFmt::WAV:   return "WAV";
         case AudioFmt::FLAC:  return "FLAC";
         case AudioFmt::OPUS:  return "OPUS";
-        case AudioFmt::Other: return "OTHER";
+        case AudioFmt::Other: break;
     }
-    return "OTHER";
+    return "?";
 }
 
-double AudioManager::probeDurationSec(const std::string& path, AudioFmt fmt) {
-    switch (fmt) {
-        case AudioFmt::WAV:
-            return probeWavDuration(path);
-
-        case AudioFmt::FLAC: {
-            FLAC__StreamMetadata meta;
-            if (FLAC__metadata_get_streaminfo(path.c_str(), &meta) &&
-                meta.data.stream_info.sample_rate > 0 &&
-                meta.data.stream_info.total_samples > 0) {
-                return (double)meta.data.stream_info.total_samples /
-                       (double)meta.data.stream_info.sample_rate;
-            }
-            return -1.0;
-        }
-
-        case AudioFmt::OGG: {
-            FILE* f = std::fopen(path.c_str(), "rb");
-            if (!f) return -1.0;
-            OggVorbis_File vf;
-            if (ov_open(f, &vf, nullptr, 0) != 0) {
-                std::fclose(f);
-                return -1.0;
-            }
-            ogg_int64_t ms = ov_time_total(&vf, -1);
-            ov_clear(&vf); // closes `f`
-            return ms > 0 ? ((double)ms / 1000.0) : -1.0;
-        }
-
-        case AudioFmt::OPUS: {
-            int err = 0;
-            OggOpusFile* of = op_open_file(path.c_str(), &err);
-            if (!of) return -1.0;
-            ogg_int64_t pcm = op_pcm_total(of, -1);
-            op_free(of);
-            return pcm > 0 ? ((double)pcm / 48000.0) : -1.0;
-        }
-
-        case AudioFmt::MP3: {
-            mpg123_handle* mh = mpg123_new(nullptr, nullptr);
-            if (!mh) return -1.0;
-            double dur = -1.0;
-            if (mpg123_open(mh, path.c_str()) == MPG123_OK) {
-                long rate = 0;
-                int ch = 0, enc = 0;
-                if (mpg123_getformat(mh, &rate, &ch, &enc) == MPG123_OK && rate > 0) {
-                    off_t samples = mpg123_length(mh);
-                    if (samples > 0) {
-                        dur = (double)samples / (double)rate;
-                    }
-                }
-                mpg123_close(mh);
-            }
-            mpg123_delete(mh);
-            return dur;
-        }
-
-        case AudioFmt::Other:
-            break;
-    }
-    return -1.0;
-}
+// ---------------------------------------------------------------- Start & stop
 
 bool AudioManager::init(const Settings& settings) {
-    bgmEnabled_ = settings.bgmEnabled;
-    bgmVolume_ = std::max(0, std::min(100, settings.bgmVolume));
-    playerVolume_ = std::max(0, std::min(100, settings.playerVolume));
-    rngState_ ^= (uint32_t)SDL_GetPerformanceCounter();
+    bgmEnabled_ = bgmWanted_ = settings.bgmEnabled;
+    bgmVolume_ = settings.bgmVolume;
+    playerVolume_ = settings.playerVolume;
+    userTracksDir_ = settings.userTracksDir;
+    rng_ ^= (uint32_t)SDL_GetPerformanceCounter();
+    if (rng_ == 0) rng_ = 1;
 
-    if (SDL_InitSubSystem(SDL_INIT_AUDIO) < 0) {
-        sdlAudioInit_ = false;
-        return false;
+    fsx::mkdirs(kLauncherMusicDir); // so the folder is easy to find
+    scan(MusicSource::Launcher);
+    Library& l = lib(MusicSource::Launcher);
+    for (size_t i = 0; i < l.tracks.size(); ++i) {
+        if (l.tracks[i].id == settings.lastBgmTrack && l.tracks[i].playable) l.active = (int)i;
     }
+
+    if (SDL_InitSubSystem(SDL_INIT_AUDIO) < 0) return false;
     sdlAudioInit_ = true;
-
     mpg123Ready_ = (mpg123_init() == MPG123_OK);
-
-    Mix_Init(MIX_INIT_MP3 | MIX_INIT_OGG | MIX_INIT_FLAC | MIX_INIT_OPUS);
-    if (Mix_OpenAudio(48000, MIX_DEFAULT_FORMAT, 2, 2048) < 0) {
-        audioOpen_ = false;
-        return false;
-    }
+    Mix_Init(MIX_INIT_MP3 | MIX_INIT_OGG | MIX_INIT_OPUS);
+    if (Mix_OpenAudio(48000, MIX_DEFAULT_FORMAT, 2, 2048) < 0) return false;
     audioOpen_ = true;
+    buildSfx();
+    setSfxVolume(settings.uiSfxVolume);
 
     if (fsx::isFile(kMenuBgmPath)) {
-        bgmMusic_ = Mix_LoadMUS(kMenuBgmPath);
-        if (bgmMusic_ && mpg123Ready_) {
-            bgmDurationSec_ = probeDurationSec(kMenuBgmPath, AudioFmt::MP3);
-        }
+        SDL_RWops* unused = nullptr;
+        builtIn_ = openMusic(kMenuBgmPath, AudioFmt::MP3, unused, builtInDuration_);
     }
-
-    if (bgmEnabled_ && bgmMusic_) {
-        startOrResumeBgm(false);
-    }
+    startBackground(0);
     return true;
 }
 
 void AudioManager::shutdown() {
+    closing_ = true;
     if (audioOpen_) {
-        Mix_HookMusicFinished(nullptr);
         Mix_HaltChannel(-1);
         Mix_HaltMusic();
     }
-    freeUserMusic();
-    if (bgmMusic_) {
-        Mix_FreeMusic(bgmMusic_);
-        bgmMusic_ = nullptr;
+    for (Mix_Chunk*& c : sfx_) {
+        if (c) Mix_FreeChunk(c);
+        c = nullptr;
     }
-    bgmPlaying_ = false;
-    userState_ = PlayerState::Stopped;
-    activeTrack_ = -1;
+    if (music_) Mix_FreeMusic(music_);
+    if (builtIn_) Mix_FreeMusic(builtIn_);
+    music_ = builtIn_ = nullptr;
+    pcm_ = nullptr;
+    now_ = Now::None;
+    state_ = PlayerState::Stopped;
 
-    if (audioOpen_) {
-        Mix_CloseAudio();
-        audioOpen_ = false;
-    }
+    if (audioOpen_) Mix_CloseAudio();
+    audioOpen_ = false;
     Mix_Quit();
-    if (mpg123Ready_) {
-        mpg123_exit();
-        mpg123Ready_ = false;
-    }
-    if (sdlAudioInit_) {
-        SDL_QuitSubSystem(SDL_INIT_AUDIO);
-        sdlAudioInit_ = false;
-    }
+    if (mpg123Ready_) mpg123_exit();
+    mpg123Ready_ = false;
+    if (sdlAudioInit_) SDL_QuitSubSystem(SDL_INIT_AUDIO);
+    sdlAudioInit_ = false;
 }
 
-void AudioManager::fadeOutForLaunch(int fadeMs) {
-    if (!audioOpen_) return;
-    if (Mix_PlayingMusic()) {
-        if (fadeMs > 0) Mix_FadeOutMusic(fadeMs);
-        else Mix_HaltMusic();
-    }
+void AudioManager::fadeOutForExit(int fadeMs) {
+    closing_ = true; // the end of the fade must not start the next song
+    if (!audioOpen_ || !Mix_PlayingMusic()) return;
+    if (state_ != PlayerState::Playing || Mix_FadeOutMusic(fadeMs) == 0) Mix_HaltMusic();
 }
 
-void AudioManager::freeUserMusic() {
-    if (userMusic_) {
-        Mix_FreeMusic(userMusic_);
-        userMusic_ = nullptr;
-    }
-}
+// ---------------------------------------------------------------- Libraries
 
-void AudioManager::startOrResumeBgm(bool fadeIn) {
-    if (!audioOpen_ || !bgmMusic_ || !bgmEnabled_ || userState_ != PlayerState::Stopped) return;
-
-    Mix_VolumeMusic(pctToMixVol(bgmVolume_));
-    if (bgmPlaying_ && Mix_PlayingMusic()) {
-        if (Mix_PausedMusic()) Mix_ResumeMusic();
-        return;
-    }
-
-    double resumePos = bgmElapsedSec_;
-    if (bgmDurationSec_ > 1.0 && resumePos >= bgmDurationSec_) {
-        resumePos = std::fmod(resumePos, bgmDurationSec_);
-    }
-
-    int rc = -1;
-    if (fadeIn && resumePos > 0.25) {
-        rc = Mix_FadeInMusicPos(bgmMusic_, -1, 350, resumePos);
-    }
-    if (rc != 0) {
-        if (fadeIn) rc = Mix_FadeInMusic(bgmMusic_, -1, 350);
-        else rc = Mix_PlayMusic(bgmMusic_, -1);
-    }
-    bgmPlaying_ = (rc == 0);
-}
-
-void AudioManager::pauseBgmForUserTrack() {
-    if (!audioOpen_) return;
-    if (bgmPlaying_) {
-        if (bgmDurationSec_ > 1.0 && bgmElapsedSec_ >= bgmDurationSec_) {
-            bgmElapsedSec_ = std::fmod(bgmElapsedSec_, bgmDurationSec_);
-        }
-        Mix_HaltMusic();
-        bgmPlaying_ = false;
-    }
-}
-
-void AudioManager::applyBgmSettings(bool enabled, int volumePct) {
-    bgmEnabled_ = enabled;
-    bgmVolume_ = std::max(0, std::min(100, volumePct));
-    if (!audioOpen_) return;
-
-    // Never interrupt an active User Track; BGM resumes automatically once User Track stops.
-    if (userState_ != PlayerState::Stopped) return;
-
-    if (bgmEnabled_) {
-        if (!bgmPlaying_) {
-            startOrResumeBgm(true);
-        } else {
-            Mix_VolumeMusic(pctToMixVol(bgmVolume_));
-        }
-    } else if (bgmPlaying_) {
-        Mix_HaltMusic();
-        bgmPlaying_ = false;
-    }
-}
-
-void AudioManager::scanUserTracks() {
-    std::string activePath;
-    if (activeTrack_ >= 0 && (size_t)activeTrack_ < tracks_.size()) {
-        activePath = tracks_[(size_t)activeTrack_].path;
-    }
-
-    stats_ = UserTracksStats{};
-    tracks_.clear();
-
-    if (fsx::isDir(kPrimaryTracksDir)) {
-        stats_.scannedPath = kPrimaryTracksDir;
-        stats_.folderExists = true;
-    } else if (fsx::isDir(kFallbackTracksDir)) {
-        stats_.scannedPath = kFallbackTracksDir;
-        stats_.folderExists = true;
-    } else {
-        stats_.scannedPath = kPrimaryTracksDir;
-        stats_.folderExists = false;
-        if (userState_ != PlayerState::Stopped) stopUserTrack();
-        return;
-    }
-
-    DIR* d = opendir(stats_.scannedPath.c_str());
-    if (!d) {
-        stats_.folderExists = false;
-        return;
-    }
-
+void AudioManager::collect(Library& l, const std::string& dir, const std::string& prefix, int depth) {
+    DIR* d = opendir(dir.c_str());
+    if (!d) return;
+    std::vector<std::string> folders;
     while (struct dirent* e = readdir(d)) {
-        std::string fname = e->d_name;
-        if (isIgnoredMetaFile(fname)) continue;
-
-        std::string full = stats_.scannedPath + "/" + fname;
+        const std::string name = e->d_name;
+        if (name.empty() || name[0] == '.') continue; // also skips macOS "._song.mp3" files
+        if (l.tracks.size() >= kMaxTracks) break;
+        TrackEntry t;
+        t.path = dir + "/" + name;
         struct stat st;
-        if (stat(full.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) continue;
-
-        std::string ext = extLower(fname);
-        UserTrackEntry trk;
-        trk.path = full;
-        trk.filename = fname;
-        trk.title = stripExt(fname);
-        trk.sizeBytes = (int64_t)st.st_size;
-
-        if (ext == "mp3") {
-            trk.fmt = AudioFmt::MP3;
-            trk.playable = true;
-            ++stats_.mp3Count;
-        } else if (ext == "ogg" || ext == "oga") {
-            trk.fmt = AudioFmt::OGG;
-            trk.playable = true;
-            ++stats_.oggCount;
-        } else if (ext == "wav") {
-            trk.fmt = AudioFmt::WAV;
-            trk.playable = true;
-            ++stats_.wavCount;
-        } else if (ext == "flac") {
-            trk.fmt = AudioFmt::FLAC;
-            trk.playable = true;
-            ++stats_.flacCount;
-        } else if (ext == "opus") {
-            trk.fmt = AudioFmt::OPUS;
-            trk.playable = true;
-            ++stats_.otherCount;
-        } else {
-            trk.fmt = AudioFmt::Other;
-            trk.playable = false;
-            ++stats_.otherCount;
+        if (stat(t.path.c_str(), &st) != 0) continue;
+        if (S_ISDIR(st.st_mode)) {
+            if (depth < kMaxFolderDepth) folders.push_back(name);
+            continue;
         }
-
-        stats_.totalFiles += 1;
-        stats_.totalBytes += trk.sizeBytes;
-        tracks_.push_back(std::move(trk));
+        if (!S_ISREG(st.st_mode) || !audioFormat(name, t.fmt)) continue;
+        t.id = prefix + name;
+        t.title = name.substr(0, name.find_last_of('.'));
+        t.sizeBytes = (int64_t)st.st_size;
+        t.playable = t.fmt != AudioFmt::Other;
+        l.stats.totalBytes += t.sizeBytes;
+        l.tracks.push_back(std::move(t));
     }
     closedir(d);
+    for (const std::string& f : folders) collect(l, dir + "/" + f, prefix + f + "/", depth + 1);
+}
 
-    std::sort(tracks_.begin(), tracks_.end(), [](const UserTrackEntry& a, const UserTrackEntry& b) {
-        std::string la = toLower(a.filename);
-        std::string lb = toLower(b.filename);
-        if (la != lb) return la < lb;
-        return a.filename < b.filename;
-    });
+void AudioManager::scan(MusicSource src) {
+    Library& l = lib(src);
+    const bool wasPlaying = trackActive() && src_ == src;
+    TrackEntry old;
+    if (l.active >= 0 && (size_t)l.active < l.tracks.size()) old = l.tracks[(size_t)l.active];
 
-    int newActive = -1;
-    if (!activePath.empty()) {
-        for (size_t i = 0; i < tracks_.size(); ++i) {
-            if (tracks_[i].path == activePath) {
-                newActive = (int)i;
-                if (userDurationSec_ > 0.0) tracks_[i].durationSec = userDurationSec_;
-                break;
-            }
-        }
-    }
-    if (!activePath.empty() && newActive < 0 && userState_ != PlayerState::Stopped) {
-        stopUserTrack();
+    l = Library{};
+    if (src == MusicSource::Launcher) {
+        l.stats.folder = kLauncherMusicDir;
     } else {
-        activeTrack_ = newActive;
-    }
-
-    rebuildShuffleOrder(activeTrack_);
-}
-
-void AudioManager::rebuildShuffleOrder(int keepFirstIdx) {
-    shuffleOrder_.clear();
-    shuffleOrder_.reserve(tracks_.size());
-    for (int i = 0; i < (int)tracks_.size(); ++i) {
-        if (tracks_[(size_t)i].playable) shuffleOrder_.push_back(i);
-    }
-    if (shuffleOrder_.size() <= 1) return;
-
-    // Xorshift32 Fisher-Yates shuffle (no <random> bloat needed).
-    for (size_t i = shuffleOrder_.size() - 1; i > 0; --i) {
-        rngState_ ^= rngState_ << 13;
-        rngState_ ^= rngState_ >> 17;
-        rngState_ ^= rngState_ << 5;
-        size_t j = (size_t)(rngState_ % (uint32_t)(i + 1));
-        std::swap(shuffleOrder_[i], shuffleOrder_[j]);
-    }
-
-    if (keepFirstIdx >= 0) {
-        auto it = std::find(shuffleOrder_.begin(), shuffleOrder_.end(), keepFirstIdx);
-        if (it != shuffleOrder_.end() && it != shuffleOrder_.begin()) {
-            std::iter_swap(shuffleOrder_.begin(), it);
+        l.stats.folder = normalizedDir(userTracksDir_.empty() ? Settings::kDefaultTrackDir : userTracksDir_);
+        // Older CarlNX versions kept the folder elsewhere; a folder set by hand is taken literally.
+        if (l.stats.folder == Settings::kDefaultTrackDir && !fsx::isDir(l.stats.folder) &&
+            fsx::isDir(kFallbackTracksDir)) {
+            l.stats.folder = kFallbackTracksDir;
         }
     }
-}
+    l.stats.folderExists = fsx::isDir(l.stats.folder);
+    if (l.stats.folderExists) collect(l, l.stats.folder, "", 0);
 
-const UserTrackEntry* AudioManager::activeTrack() const {
-    if (activeTrack_ < 0 || (size_t)activeTrack_ >= tracks_.size()) return nullptr;
-    return &tracks_[(size_t)activeTrack_];
-}
+    std::vector<std::pair<std::string, size_t>> keys;
+    keys.reserve(l.tracks.size());
+    for (size_t i = 0; i < l.tracks.size(); ++i) keys.push_back({toLower(l.tracks[i].id), i});
+    std::sort(keys.begin(), keys.end());
+    std::vector<TrackEntry> sorted;
+    sorted.reserve(keys.size());
+    for (const auto& k : keys) sorted.push_back(std::move(l.tracks[k.second]));
+    l.tracks = std::move(sorted);
 
-bool AudioManager::playTrack(int index) {
-    if (!audioOpen_ || index < 0 || (size_t)index >= tracks_.size()) return false;
-    UserTrackEntry& trk = tracks_[(size_t)index];
-    if (!trk.playable) return false;
-
-    // Auto-pause Menu BGM before loading & playing the User Track.
-    pauseBgmForUserTrack();
-    Mix_HaltMusic();
-    freeUserMusic();
-
-    Mix_Music* mus = Mix_LoadMUS(trk.path.c_str());
-    if (!mus) {
-        userState_ = PlayerState::Stopped;
-        activeTrack_ = -1;
-        startOrResumeBgm(true);
-        return false;
+    for (size_t i = 0; i < l.tracks.size() && !old.path.empty(); ++i) {
+        if (l.tracks[i].path != old.path) continue;
+        l.active = (int)i;
+        l.tracks[i].durationSec = old.durationSec;
     }
+    reshuffle(src);
 
-    if (trk.durationSec < 0.0) {
-        trk.durationSec = probeDurationSec(trk.path, trk.fmt);
-    }
-
-    userMusic_ = mus;
-    activeTrack_ = index;
-    userElapsedSec_ = 0.0;
-    userDurationSec_ = trk.durationSec;
-
-    Mix_VolumeMusic(pctToMixVol(playerVolume_));
-    if (Mix_PlayMusic(userMusic_, 1) != 0) {
-        freeUserMusic();
-        userState_ = PlayerState::Stopped;
-        activeTrack_ = -1;
-        startOrResumeBgm(true);
-        return false;
-    }
-
-    userState_ = PlayerState::Playing;
-    return true;
-}
-
-void AudioManager::togglePlayPause() {
-    if (!audioOpen_) return;
-    if (userState_ == PlayerState::Playing) {
-        Mix_PauseMusic();
-        userState_ = PlayerState::Paused;
-    } else if (userState_ == PlayerState::Paused) {
-        Mix_VolumeMusic(pctToMixVol(playerVolume_));
-        Mix_ResumeMusic();
-        userState_ = PlayerState::Playing;
-    } else if (!tracks_.empty()) {
-        // Start first playable track.
-        for (size_t i = 0; i < tracks_.size(); ++i) {
-            if (tracks_[i].playable) {
-                playTrack((int)i);
-                break;
-            }
+    if (wasPlaying && l.active < 0) { // the file is gone
+        if (src == MusicSource::UserTracks) {
+            stopUserTracks();
+        } else {
+            leaveCurrent();
+            launcherPos_ = 0.0;
+            startBackground(350);
         }
+    } else if (src == MusicSource::Launcher && now_ == Now::BuiltIn && state_ == PlayerState::Playing &&
+               adjacent(src, -1, 1, false) >= 0) {
+        startBackground(350); // songs were added while the built-in track was playing
     }
 }
 
-void AudioManager::stopUserTrack() {
-    if (userState_ == PlayerState::Stopped && !userMusic_) return;
-    if (audioOpen_) Mix_HaltMusic();
-    freeUserMusic();
-    userState_ = PlayerState::Stopped;
-    activeTrack_ = -1;
-    userElapsedSec_ = 0.0;
-    userDurationSec_ = -1.0;
-
-    // Auto-resume Menu BGM when User Track stops (if Menu BGM is enabled).
-    startOrResumeBgm(true);
+void AudioManager::reshuffle(MusicSource src) {
+    Library& l = lib(src);
+    l.order.clear();
+    for (size_t i = 0; i < l.tracks.size(); ++i) {
+        if (l.tracks[i].playable) l.order.push_back((int)i);
+    }
+    for (size_t i = l.order.size(); i > 1; --i) { // Fisher-Yates with xorshift32
+        rng_ ^= rng_ << 13;
+        rng_ ^= rng_ >> 17;
+        rng_ ^= rng_ << 5;
+        std::swap(l.order[i - 1], l.order[rng_ % i]);
+    }
+    const auto it = std::find(l.order.begin(), l.order.end(), l.active);
+    if (it != l.order.end()) std::iter_swap(l.order.begin(), it);
 }
 
-int AudioManager::pickAdjacentTrack(int step, bool allowWrap) const {
-    if (tracks_.empty()) return -1;
-
-    if (shuffle_ && !shuffleOrder_.empty()) {
-        int n = (int)shuffleOrder_.size();
-        int curPos = 0;
-        for (int i = 0; i < n; ++i) {
-            if (shuffleOrder_[(size_t)i] == activeTrack_) {
-                curPos = i;
-                break;
-            }
-        }
-        int nextPos = curPos + step;
-        if (nextPos < 0 || nextPos >= n) {
-            if (!allowWrap) return -1;
-            nextPos = ((nextPos % n) + n) % n;
-        }
-        return shuffleOrder_[(size_t)nextPos];
+int AudioManager::adjacent(MusicSource src, int from, int step, bool wrap) const {
+    const Library& l = lib(src);
+    const int n = shuffle_ ? (int)l.order.size() : (int)l.tracks.size();
+    int pos = step > 0 ? -1 : n;
+    if (shuffle_) {
+        const auto it = std::find(l.order.begin(), l.order.end(), from);
+        if (it != l.order.end()) pos = (int)(it - l.order.begin());
+    } else if (from >= 0) {
+        pos = from;
     }
-
-    int n = (int)tracks_.size();
-    int cur = activeTrack_ >= 0 ? activeTrack_ : (step > 0 ? -1 : n);
-    for (int tries = 0; tries < n; ++tries) {
-        cur += step;
-        if (cur < 0 || cur >= n) {
-            if (!allowWrap) return -1;
-            cur = ((cur % n) + n) % n;
+    for (int i = 0; i < n; ++i) {
+        pos += step;
+        if (pos < 0 || pos >= n) {
+            if (!wrap) return -1;
+            pos = (pos + n) % n;
         }
-        if (tracks_[(size_t)cur].playable) return cur;
+        const int idx = shuffle_ ? l.order[(size_t)pos] : pos;
+        const TrackEntry& t = l.tracks[(size_t)idx];
+        if (t.playable && !t.failed) return idx;
     }
     return -1;
 }
 
-bool AudioManager::nextTrack(bool manual) {
-    bool wrap = manual || (repeat_ == RepeatMode::All);
-    int next = pickAdjacentTrack(1, wrap);
-    if (next < 0) {
-        if (!manual) stopUserTrack();
-        return false;
-    }
-    return playTrack(next);
+// ---------------------------------------------------------------- Playback core
+
+void AudioManager::applyMusicVolume() {
+    if (audioOpen_) Mix_VolumeMusic(toMixVol(userVolumeActive() ? playerVolume_ : bgmVolume_));
 }
 
-bool AudioManager::prevTrack() {
-    if (userState_ != PlayerState::Stopped && userElapsedSec_ > 3.0) {
-        if (seekTo(0.0)) return true;
-    }
-    int prev = pickAdjacentTrack(-1, true);
-    if (prev < 0) return false;
-    return playTrack(prev);
+void AudioManager::leaveCurrent() {
+    if (now_ == Now::BuiltIn) builtInPos_ = elapsed_;
+    else if (now_ == Now::Track && src_ == MusicSource::Launcher) launcherPos_ = elapsed_;
+    if (audioOpen_) Mix_HaltMusic();
+    if (music_) Mix_FreeMusic(music_);
+    music_ = nullptr;
+    pcm_ = nullptr;
+    now_ = Now::None;
+    state_ = PlayerState::Stopped;
+    elapsed_ = 0.0;
+    duration_ = -1.0;
 }
 
-bool AudioManager::seekTo(double seconds) {
-    if (!audioOpen_ || userState_ == PlayerState::Stopped || !userMusic_) return false;
-    if (seconds < 0.0) seconds = 0.0;
-    if (userDurationSec_ > 0.5 && seconds > userDurationSec_ - 0.2) {
-        seconds = std::max(0.0, userDurationSec_ - 0.2);
-    }
+bool AudioManager::startTrack(MusicSource src, int index, double atSec, int fadeMs) {
+    Library& l = lib(src);
+    if (!audioOpen_ || closing_ || index < 0 || (size_t)index >= l.tracks.size()) return false;
+    TrackEntry& t = l.tracks[(size_t)index];
+    if (!t.playable || t.failed) return false;
 
-    bool wasPaused = (userState_ == PlayerState::Paused);
-    if (seconds <= 0.05) {
-        Mix_RewindMusic();
-        if (wasPaused) Mix_PauseMusic();
-        userElapsedSec_ = 0.0;
-        return true;
-    }
-
-    const UserTrackEntry* cur = activeTrack();
-    if (cur && cur->fmt == AudioFmt::WAV) {
-        // Uncompressed WAV streams in SDL2_mixer 2.0.4 only support rewinding to 0:00.
+    // Open the new file first, so an unreadable one does not interrupt the current song.
+    SDL_RWops* pcm = nullptr;
+    double sec = -1.0;
+    Mix_Music* m = openMusic(t.path, t.fmt, pcm, sec);
+    if (!m) {
+        t.failed = true;
         return false;
     }
-
-    // Standard SDL2_mixer idiom for MP3 (mpg123), OGG, FLAC, and OPUS absolute seek:
-    Mix_RewindMusic();
-    if (Mix_SetMusicPosition(seconds) == 0) {
-        if (wasPaused) Mix_PauseMusic();
-        userElapsedSec_ = seconds;
-        return true;
+    leaveCurrent();
+    Mix_VolumeMusic(toMixVol(src == MusicSource::UserTracks ? playerVolume_ : bgmVolume_));
+    if (Mix_FadeInMusic(m, 1, fadeMs) != 0) {
+        Mix_FreeMusic(m);
+        t.failed = true;
+        return false;
     }
+    music_ = m;
+    pcm_ = pcm;
+    now_ = Now::Track;
+    src_ = src;
+    state_ = PlayerState::Playing;
+    l.active = index;
+    t.durationSec = duration_ = sec;
+    elapsed_ = 0.0;
+    if (atSec > 0.5 && atSec < sec - 1.0) seekTo(atSec);
+    return true;
+}
 
-    if (wasPaused) Mix_PauseMusic();
+bool AudioManager::startFrom(MusicSource src, int index, int step, int fadeMs) {
+    // Ends because every failed attempt marks its track, and marked tracks are never returned.
+    for (; index >= 0; index = adjacent(src, index, step, true)) {
+        if (startTrack(src, index, 0.0, fadeMs)) return true;
+    }
     return false;
 }
 
-bool AudioManager::seekRelative(double deltaSeconds) {
-    if (userState_ == PlayerState::Stopped) return false;
-    return seekTo(userElapsedSec_ + deltaSeconds);
+void AudioManager::startBuiltIn(int fadeMs) {
+    leaveCurrent();
+    if (!builtIn_ || !audioOpen_ || closing_) return;
+    Mix_VolumeMusic(toMixVol(bgmVolume_));
+    double at = builtInPos_;
+    if (builtInDuration_ > 1.0) at = std::fmod(at, builtInDuration_);
+    if (at < 0.5 || Mix_FadeInMusicPos(builtIn_, -1, fadeMs, at) != 0) {
+        at = 0.0;
+        if (Mix_FadeInMusic(builtIn_, -1, fadeMs) != 0) return;
+    }
+    now_ = Now::BuiltIn;
+    state_ = PlayerState::Playing;
+    elapsed_ = at;
+    duration_ = builtInDuration_;
+}
+
+void AudioManager::startBackground(int fadeMs) {
+    if (!audioOpen_ || closing_ || !bgmWanted_ || bgmPaused_) return;
+    const int last = lib(MusicSource::Launcher).active;
+    if (last >= 0 && startTrack(MusicSource::Launcher, last, launcherPos_, fadeMs)) return;
+    const int first = adjacent(MusicSource::Launcher, last, 1, true);
+    if (first >= 0 && startFrom(MusicSource::Launcher, first, 1, fadeMs)) return;
+    if (now_ != Now::BuiltIn) startBuiltIn(fadeMs);
+}
+
+void AudioManager::update(float dt) {
+    if (!audioOpen_ || closing_ || state_ != PlayerState::Playing) return;
+    if (Mix_PlayingMusic()) {
+        elapsed_ += (double)dt;
+        if (now_ == Now::BuiltIn && duration_ > 1.0) elapsed_ = std::fmod(elapsed_, duration_);
+        else if (duration_ > 0.0) elapsed_ = std::min(elapsed_, duration_);
+        return;
+    }
+    if (now_ != Now::Track) {
+        leaveCurrent();
+        return;
+    }
+
+    const MusicSource src = src_;
+    const int cur = lib(src).active;
+    // A song that ends at once although it should be longer has no usable audio data.
+    const bool broken = elapsed_ < 0.3 && !(duration_ > 0.0 && duration_ < 1.0);
+    if (broken) lib(src).tracks[(size_t)cur].failed = true;
+    if (!broken && repeat_ == RepeatMode::One && startTrack(src, cur, 0.0, 0)) return;
+
+    if (src == MusicSource::Launcher) { // background music goes round and round
+        const int nx = adjacent(src, cur, 1, true);
+        if (nx < 0 || !startFrom(src, nx, 1, 0)) startBuiltIn(350);
+        return;
+    }
+    const bool wrap = repeat_ == RepeatMode::All;
+    for (int nx = adjacent(src, cur, 1, wrap); nx >= 0; nx = adjacent(src, nx, 1, wrap)) {
+        if (startTrack(src, nx, 0.0, 0)) return;
+    }
+    stopUserTracks();
+}
+
+// ---------------------------------------------------------------- Transport
+
+const TrackEntry* AudioManager::activeTrack() const {
+    if (!trackActive()) return nullptr;
+    const Library& l = lib(src_);
+    return l.active >= 0 && (size_t)l.active < l.tracks.size() ? &l.tracks[(size_t)l.active] : nullptr;
+}
+
+std::string AudioManager::launcherTrackId() const {
+    const Library& l = lib(MusicSource::Launcher);
+    return l.active >= 0 && (size_t)l.active < l.tracks.size() ? l.tracks[(size_t)l.active].id : std::string();
+}
+
+bool AudioManager::play(MusicSource src, int index) {
+    Library& l = lib(src);
+    if (index < 0 || (size_t)index >= l.tracks.size()) return false;
+    l.tracks[(size_t)index].failed = false; // chosen by hand: give it another chance
+    if (!startTrack(src, index, 0.0, 0)) return false;
+    if (src == MusicSource::Launcher) {
+        bgmWanted_ = true;
+        bgmPaused_ = false;
+    }
+    return true;
+}
+
+void AudioManager::togglePlayPause() {
+    if (!audioOpen_ || closing_) return;
+    const bool background = !userVolumeActive();
+    if (state_ == PlayerState::Playing) {
+        Mix_PauseMusic();
+        state_ = PlayerState::Paused;
+        if (background) bgmPaused_ = true;
+    } else if (state_ == PlayerState::Paused) {
+        Mix_ResumeMusic();
+        state_ = PlayerState::Playing;
+        if (background) bgmPaused_ = false;
+    } else {
+        bgmWanted_ = true;
+        bgmPaused_ = false;
+        startBackground(200);
+    }
+}
+
+void AudioManager::stopUserTracks() {
+    if (!userVolumeActive()) return;
+    leaveCurrent();
+    startBackground(350);
+}
+
+bool AudioManager::next() {
+    const MusicSource src = trackActive() ? src_ : MusicSource::Launcher;
+    const int nx = adjacent(src, lib(src).active, 1, true);
+    if (nx < 0 || !startFrom(src, nx, 1, 0)) return false;
+    if (src == MusicSource::Launcher) {
+        bgmWanted_ = true;
+        bgmPaused_ = false;
+    }
+    return true;
+}
+
+bool AudioManager::prev() {
+    if (trackActive() && elapsed_ > 3.0 && seekTo(0.0)) return true;
+    const MusicSource src = trackActive() ? src_ : MusicSource::Launcher;
+    const int nx = adjacent(src, lib(src).active, -1, true);
+    if (nx < 0 || !startFrom(src, nx, -1, 0)) return false;
+    if (src == MusicSource::Launcher) {
+        bgmWanted_ = true;
+        bgmPaused_ = false;
+    }
+    return true;
+}
+
+bool AudioManager::seekTo(double seconds) {
+    if (!audioOpen_ || !trackActive() || !music_ || !Mix_PlayingMusic()) return false;
+    seconds = std::max(0.0, seconds);
+    if (duration_ > 0.5) seconds = std::min(seconds, duration_ - 0.2);
+    if (pcm_) {
+        if (!pcm::seek(pcm_, seconds)) return false;
+    } else {
+        Mix_RewindMusic(); // some decoders seek relative to where they are
+        const bool ok = seconds <= 0.05 || Mix_SetMusicPosition(seconds) == 0;
+        if (state_ == PlayerState::Paused) Mix_PauseMusic();
+        if (!ok) seconds = 0.0;
+    }
+    elapsed_ = seconds;
+    return true;
 }
 
 void AudioManager::toggleShuffle() {
     shuffle_ = !shuffle_;
-    if (shuffle_) rebuildShuffleOrder(activeTrack_);
+    if (!shuffle_) return;
+    reshuffle(MusicSource::Launcher);
+    reshuffle(MusicSource::UserTracks);
 }
 
 void AudioManager::cycleRepeat() {
-    if (repeat_ == RepeatMode::Off) repeat_ = RepeatMode::All;
-    else if (repeat_ == RepeatMode::All) repeat_ = RepeatMode::One;
-    else repeat_ = RepeatMode::Off;
+    repeat_ = repeat_ == RepeatMode::Off ? RepeatMode::All
+              : repeat_ == RepeatMode::All ? RepeatMode::One : RepeatMode::Off;
+}
+
+// ---------------------------------------------------------------- Volumes & UI sounds
+
+void AudioManager::applyBgmSettings(bool enabled, int volumePct) {
+    bgmVolume_ = std::max(0, std::min(100, volumePct));
+    applyMusicVolume();
+    if (enabled == bgmEnabled_) return;
+    bgmEnabled_ = bgmWanted_ = enabled;
+    bgmPaused_ = false;
+    if (userVolumeActive()) return; // user tracks carry on; the change applies when they stop
+    if (!enabled) leaveCurrent();
+    else if (state_ == PlayerState::Stopped) startBackground(350);
 }
 
 void AudioManager::setPlayerVolume(int volumePct) {
     playerVolume_ = std::max(0, std::min(100, volumePct));
-    if (audioOpen_ && userState_ != PlayerState::Stopped) {
-        Mix_VolumeMusic(pctToMixVol(playerVolume_));
+    applyMusicVolume();
+}
+
+void AudioManager::buildSfx() {
+    int freq = 0, channels = 0;
+    Uint16 format = 0;
+    if (!Mix_QuerySpec(&freq, &format, &channels) || format != AUDIO_S16SYS || channels != 2) return;
+    struct Tone { double from, to, sec, level; };
+    static constexpr Tone kTones[(int)Sfx::Count] = {
+        {1250.0, 1100.0, 0.030, 0.16},   // Move
+        {760.0, 1180.0, 0.090, 0.20},    // Confirm
+        {720.0, 430.0, 0.080, 0.18},     // Back
+    };
+    for (int i = 0; i < (int)Sfx::Count; ++i) {
+        const Tone& t = kTones[i];
+        const int n = (int)(t.sec * freq);
+        std::vector<int16_t>& pcm = sfxPcm_[i];
+        pcm.resize((size_t)n * 2);
+        double phase = 0.0;
+        for (int k = 0; k < n; ++k) {
+            const double x = (double)k / n;
+            phase += 6.283185307 * (t.from + (t.to - t.from) * x) / freq;
+            const double attack = std::min(1.0, k / (0.002 * freq));
+            const double env = attack * (1.0 - x) * (1.0 - x);
+            const double v = (std::sin(phase) + 0.25 * std::sin(2.0 * phase)) * env * t.level;
+            pcm[(size_t)k * 2] = pcm[(size_t)k * 2 + 1] = (int16_t)(v * 32000.0);
+        }
+        sfx_[i] = Mix_QuickLoad_RAW((Uint8*)pcm.data(), (Uint32)(pcm.size() * sizeof(int16_t)));
     }
 }
 
-void AudioManager::update(float dt) {
-    if (!audioOpen_) return;
-
-    if (userState_ == PlayerState::Playing) {
-        if (Mix_PlayingMusic()) {
-            if (!Mix_PausedMusic()) {
-                userElapsedSec_ += (double)dt;
-                if (userDurationSec_ > 0.0 && userElapsedSec_ > userDurationSec_) {
-                    userElapsedSec_ = userDurationSec_;
-                }
-            }
-        } else {
-            // Track finished naturally -> honor Repeat One / Repeat All / Shuffle / Stop -> BGM.
-            if (repeat_ == RepeatMode::One && activeTrack_ >= 0) {
-                playTrack(activeTrack_);
-            } else {
-                nextTrack(false);
-            }
-        }
-    } else if (userState_ == PlayerState::Stopped && bgmPlaying_) {
-        if (Mix_PlayingMusic() && !Mix_PausedMusic()) {
-            bgmElapsedSec_ += (double)dt;
-            if (bgmDurationSec_ > 1.0 && bgmElapsedSec_ >= bgmDurationSec_) {
-                bgmElapsedSec_ = std::fmod(bgmElapsedSec_, bgmDurationSec_);
-            }
-        }
+void AudioManager::setSfxVolume(int volumePct) {
+    sfxVolume_ = std::max(0, std::min(100, volumePct));
+    for (Mix_Chunk* c : sfx_) {
+        if (c) Mix_VolumeChunk(c, toMixVol(sfxVolume_));
     }
+}
+
+void AudioManager::playSfx(Sfx fx) {
+    Mix_Chunk* c = sfx_[(int)fx];
+    if (!audioOpen_ || closing_ || sfxVolume_ == 0 || !c) return;
+    const uint32_t now = SDL_GetTicks();
+    if (fx == Sfx::Move && now - lastMoveMs_ < 60) return;
+    lastMoveMs_ = now;
+    Mix_PlayChannel(0, c, 0);
 }

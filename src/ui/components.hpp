@@ -97,6 +97,7 @@ struct FooterItem {
     std::string label;
     int actionId = 0;
     SDL_FRect rect{0, 0, 0, 0};
+    Btn btn2 = Btn::None; // second badge for a pair such as [L][R]
 };
 
 void drawFooterBar(Renderer& r, const DashCtx& ctx, std::vector<FooterItem>& items,

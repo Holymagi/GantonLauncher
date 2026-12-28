@@ -72,10 +72,10 @@ UtilMeta utilityMeta(TileKind k) {
                       "Detects a real Switch or emulator, verifies the CarlNX install & FPS")};
         case TileKind::UserTracks:
             return {Icon::Music, L("Pemutar Musik", "Music Player"),
-                    L("User Tracks & Radio", "User Tracks & Radio"),
+                    L("Musik Anda & cover", "Your music & covers"),
                     L("Pemutar Musik", "Music Player"), "MP3 / FLAC / OGG / WAV",
-                    L("Putar koleksi lagu dari sdmc:/switch/CarlNX/user/User Tracks",
-                      "Play your songs from sdmc:/switch/CarlNX/user/User Tracks")};
+                    L("Putar musik dari sdmc:/switch/GantonLauncher/music/ dan User Tracks CarlNX",
+                      "Play music from sdmc:/switch/GantonLauncher/music/ and CarlNX User Tracks")};
         case TileKind::Gallery:
             return {Icon::Camera, L("Galeri Foto", "Photo Gallery"),
                     L("Kamera CJ & Album", "CJ's Camera & Albums"),
@@ -414,8 +414,8 @@ void Dashboard::drawHeroSection(Renderer& r, const DashCtx& ctx) {
     }
 
     // Compact Now Playing pill at top-right of hero (hidden while toast is active to prevent overlap)
-    if (!ctx.toastActive && ctx.audio.hasActiveUserTrack() && ctx.audio.activeTrack()) {
-        const bool paused = (ctx.audio.playerState() == PlayerState::Paused);
+    if (!ctx.toastActive && ctx.audio.activeTrack()) {
+        const bool paused = (ctx.audio.state() == PlayerState::Paused);
         std::string np = std::string(paused ? L("Jeda: ", "Paused: ") : L("Memutar: ", "Playing: ")) + ctx.audio.activeTrack()->title;
         float nw = std::min(340.f, (float)r.textWidth(np, 13, true) + 42.f);
         SDL_FRect nrc{kCarouselRight - nw, 72.f, nw, 28.f};
@@ -526,8 +526,8 @@ void Dashboard::drawUtilityCard(Renderer& r, const DashCtx& ctx, const Tile& t, 
         r.fillCircle(rc.x + rc.w - 22.f, rc.y + 22.f, 11.f, kGreen);
         r.text(bbuf, rc.x + rc.w - 22.f, rc.y + 22.f, 12, Color(6, 24, 12, 255), true,
                HAlign::Center);
-    } else if (t.kind == TileKind::UserTracks && ctx.audio.hasActiveUserTrack()) {
-        bool paused = (ctx.audio.playerState() == PlayerState::Paused);
+    } else if (t.kind == TileKind::UserTracks && ctx.audio.trackActive()) {
+        bool paused = (ctx.audio.state() == PlayerState::Paused);
         ui::drawBadgePill(r, rc.x + rc.w - 12.f, rc.y + 22.f, paused ? L("JEDA", "PAUSED") : L("AKTIF", "PLAYING"),
                           paused ? ui::BadgeTone::Amber : ui::BadgeTone::SolidEmerald,
                           ctx.settings.theme, 10, false, nullptr, Icon::Check, HAlign::Right);

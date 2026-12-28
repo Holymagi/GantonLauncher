@@ -158,8 +158,8 @@ void GalleryViewer::scanFolder(const std::string& dir, int forcedAlbum) {
         p.path = full;
         p.filename = fname;
         p.sizeBytes = (int64_t)st.st_size;
-        p.mtime = (int64_t)st.st_mtime;
-        p.yearMonth = yearMonthOf(st.st_mtime);
+        p.mtime = st.st_mtime > 0 ? (int64_t)st.st_mtime : fsx::modifiedTime(full);
+        p.yearMonth = yearMonthOf((time_t)p.mtime);
         p.isScreenshot = (ext == "png" || ext == "bmp" ||
                           low.find("screen") != std::string::npos ||
                           low.find("capture") != std::string::npos);

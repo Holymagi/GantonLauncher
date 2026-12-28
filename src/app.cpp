@@ -3,6 +3,7 @@
 
 #include "ui/i18n.hpp"
 #include "util/fs.hpp"
+#include "util/log.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -75,6 +76,8 @@ bool App::init(Renderer& r, const std::string& selfNroPath) {
 
     updater_.init(selfNroPath);
     artworkScreen_.init(updater_.networkReady());
+    albumArt_.init(updater_.networkReady());
+    musicScreen_.init(&albumArt_);
     if (settings_.autoCheckOta && sysStatus_.wifiConnected) {
         updater_.startCheck(settings_.manifestUrl, games_);
     }
@@ -229,10 +232,13 @@ void App::updateHero(Renderer& r, float dt) {
 
 void App::shutdown() {
     // Strictly ordered teardown before romfsExit() and envSetNextLoad():
-    // 1. Stop the artwork worker first (it borrows the updater's sockets), then the updater itself
+    // 1. Cancel and join the artwork and album art workers (they borrow the updater's sockets),
+    //    then the updater itself. No thread of ours is left when the next program starts.
+    albumArt_.requestStop();
     artworkScreen_.shutdown();
+    albumArt_.shutdown();
     updater_.shutdown();
-    // 2. Halt all audio streams, free Mix_Music handles, and close audio device
+    // 2. Halt music and UI sounds, free their handles and close the audio device
     audio_.shutdown();
     // 3. Free Music custom cover, Gallery 16-slot LRU + lightbox textures, and Settings QR textures
     musicScreen_.shutdown();
@@ -241,6 +247,26 @@ void App::shutdown() {
     // 4. Free dashboard cover, hero & procedural icon textures
     freeArtwork();
     icons_.free();
+}
+
+void App::updateMusic(Renderer& r, float dt) {
+    audio_.update(dt);
+    const std::string id = audio_.launcherTrackId();
+    if (!id.empty() && id != settings_.lastBgmTrack) {
+        settings_.lastBgmTrack = id;
+        settings_.save();
+    }
+    const TrackEntry* t = audio_.activeTrack();
+    albumArt_.update(r.sdl(), t ? t->path : std::string(), settings_.autoAlbumArt);
+}
+
+void App::playUiSound(uint64_t down, uint64_t nav) {
+    constexpr uint64_t kMove = HidNpadButton_AnyLeft | HidNpadButton_AnyRight | HidNpadButton_AnyUp |
+                               HidNpadButton_AnyDown | HidNpadButton_L | HidNpadButton_R |
+                               HidNpadButton_ZL | HidNpadButton_ZR;
+    if (down & HidNpadButton_B) audio_.playSfx(Sfx::Back);
+    else if (down & (HidNpadButton_A | HidNpadButton_X | HidNpadButton_Y)) audio_.playSfx(Sfx::Confirm);
+    else if (nav & kMove) audio_.playSfx(Sfx::Move);
 }
 
 void App::navigateTo(ActiveScreen next) {
@@ -306,13 +332,16 @@ void App::requestExit() {
                     "Press (-) again to exit to hbmenu"), ToastKind::Info, 3.2f);
         return;
     }
-    audio_.fadeOutForLaunch(80);
+    albumArt_.requestStop();
+    audio_.fadeOutForExit(80);
     running_ = false;
 }
 
 void App::beginChainload(const std::string& targetNro, const std::string& label) {
     if (screen_ == ActiveScreen::Gallery) galleryScreen_.onClose();
-    audio_.fadeOutForLaunch(140);
+    // Every launch, whatever the game, goes through here and then through shutdown().
+    albumArt_.requestStop(); // cancels a running lookup during the fade, so nobody waits for it
+    audio_.fadeOutForExit(140);
     toast_.show(std::string(tr(S::Launching)) + label + "...", ToastKind::Success, 2.0f);
     nextNro_ = targetNro;
     launching_ = true;
@@ -604,7 +633,10 @@ void App::handleArtworkCmd(Renderer& r, ArtworkCmd cmd) {
             openDeviceCheckScreen();
             break;
         case ArtworkCmd::ArtChanged:
+            applog::line("apply 9: reloading the texture for slot %d", artworkScreen_.slot());
             reloadSlotArtwork(r, artworkScreen_.slot(), artworkScreen_.kind());
+            applog::line("apply 10: texture replaced, preview closed");
+            logNextFrame_ = true;
             toast_.show(artworkScreen_.pendingToast(), ToastKind::Success, 2.8f);
             break;
         case ArtworkCmd::ToastInfo:
@@ -810,7 +842,7 @@ std::string App::run(Renderer& r) {
             screenFadeIn_ = std::min(1.f, screenFadeIn_ + dt / 0.11f);
         }
 
-        audio_.update(dt);
+        updateMusic(r, dt);
 
         padUpdate(&pad_);
         uint64_t down = padGetButtonsDown(&pad_);
@@ -827,6 +859,7 @@ std::string App::run(Renderer& r) {
                 running_ = false;
             }
         } else {
+            playUiSound(down, nav);
             switch (screen_) {
                 case ActiveScreen::Settings:
                     handleSettingsCmd(r, settingsScreen_.handleButtons(
@@ -834,6 +867,7 @@ std::string App::run(Renderer& r) {
                                              audio_, fullRam_));
                     break;
                 case ActiveScreen::Music:
+                    handleMusicCmd(r, musicScreen_.update());
                     handleMusicCmd(r, musicScreen_.handleButtons(down, nav, settings_, audio_));
                     break;
                 case ActiveScreen::Gallery:
@@ -929,6 +963,7 @@ std::string App::run(Renderer& r) {
                 } else if (screen_ == ActiveScreen::Artwork && wasDrag) {
                     artworkScreen_.handleTouchUp(totDx, totDy);
                 } else if (!wasDrag && !wasSlider) {
+                    audio_.playSfx(Sfx::Confirm);
                     handleTap(r, touchLastX_, touchLastY_);
                 }
             }
@@ -963,6 +998,10 @@ std::string App::run(Renderer& r) {
 
         if (launching_) r.endFrameFade(fade_);
         else r.endFrame();
+        if (logNextFrame_) {
+            logNextFrame_ = false;
+            applog::line("apply 11: first frame with the new picture shown");
+        }
     }
 
     return nextNro_;

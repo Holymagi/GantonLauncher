@@ -7,14 +7,18 @@
 #include "platform/switch_sys.hpp"
 #include "ui/icons.hpp"
 #include "util/fs.hpp"
+#include "util/log.hpp"
 
 #include <jansson.h>
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
 #include <cstdio>
+#include <cstring>
 #include <ctime>
 #include <dirent.h>
+#include <memory>
 
 namespace {
 
@@ -114,8 +118,20 @@ bool ArtworkService::removeKey() {
 
 // ---------------------------------------------------------------- Main-thread side
 
-void ArtworkService::ensureWorkerLocked() {
-    if (!worker_.joinable()) worker_ = std::thread(&ArtworkService::workerMain, this);
+bool ArtworkService::ensureWorkerLocked() {
+    if (worker_.start<&ArtworkService::workerMain>(this)) return true;
+    applog::line("artwork: could not start the worker thread");
+    return false;
+}
+
+// Reports the waiting job as finished without running it.
+void ArtworkService::rejectJobLocked(ArtErr err) {
+    ArtEvent ev;
+    ev.type = job_.type == JobType::Apply ? ArtEvent::Type::Applied
+              : job_.type == JobType::Images ? ArtEvent::Type::Images : ArtEvent::Type::Games;
+    ev.err = err;
+    events_.push_back(std::move(ev));
+    job_ = Job{};
 }
 
 void ArtworkService::post(Job job) {
@@ -127,8 +143,8 @@ void ArtworkService::post(Job job) {
     abort_.store(true);
     bytesNow_.store(0);
     bytesTotal_.store(0);
-    ensureWorkerLocked();
-    wake_.notify_one();
+    if (ensureWorkerLocked()) wake_.notify_one();
+    else rejectJobLocked(ArtErr::NoMemory);
 }
 
 void ArtworkService::search(const std::string& name) {
@@ -161,13 +177,7 @@ void ArtworkService::apply(const ArtItem& item, ArtKind kind, const std::string&
 void ArtworkService::abortJob() {
     std::lock_guard<std::mutex> lock(mutex_);
     if (job_.type != JobType::None) {
-        // Not picked up yet: report it as cancelled right away.
-        ArtEvent ev;
-        ev.type = job_.type == JobType::Apply ? ArtEvent::Type::Applied
-                  : job_.type == JobType::Images ? ArtEvent::Type::Images : ArtEvent::Type::Games;
-        ev.err = ArtErr::Cancelled;
-        events_.push_back(std::move(ev));
-        job_ = Job{};
+        rejectJobLocked(ArtErr::Cancelled); // not picked up yet
         return;
     }
     abort_.store(true);
@@ -424,32 +434,55 @@ void ArtworkService::runJob(const Job& job, ArtEvent& ev) {
 ArtErr ArtworkService::runApply(const Job& job, int& httpCode) {
     const bool local = !job.item.path.empty();
     std::string src = job.item.path;
+    applog::line("apply 2: worker started (%s)", local ? "SD card" : "SteamGridDB");
     if (!local) {
         src = std::string(kCacheDir) + "/sgdb_full.img";
-        ArtErr err = download(job.item.url, src, kMaxFull, 180, true, httpCode);
+        const ArtErr err = download(job.item.url, src, kMaxFull, 180, true, httpCode);
+        applog::line("apply 2: download result %d, HTTP %d", (int)err, httpCode);
         if (err != ArtErr::None) return err;
     }
-
-    ArtErr err = ArtErr::None;
-    int w = 0, h = 0;
-    switch (img::probe(src, w, h)) {
-        case img::Check::Ok:         break;
-        case img::Check::TooLarge:   err = ArtErr::TooLarge; break;
-        case img::Check::Unreadable: err = ArtErr::BadImage; break;
-    }
-    if (err == ArtErr::None) {
-        const bool cover = job.kind == ArtKind::Cover;
-        SDL_Surface* s = img::loadCropped(src, cover ? kCoverSide : art::kHeroW,
-                                          cover ? kCoverSide : art::kHeroH, true);
-        if (!s) err = ArtErr::BadImage;
-        else if (abort_.load()) err = ArtErr::Cancelled;
-        else if (!fsx::mkdirs(dirFor(job.kind)) || !img::saveJpeg(s, pickedPath(job.kind, job.text))) {
-            err = ArtErr::WriteFailed;
-        }
-        SDL_FreeSurface(s);
-    }
+    const ArtErr err = installPicture(src, job.kind, job.text);
     if (!local) remove(src.c_str());
+    applog::line("apply 7: worker done, result %d", (int)err);
     return err;
+}
+
+// Worker thread: works on surfaces and files only. Textures are made by the main thread afterwards.
+ArtErr ArtworkService::installPicture(const std::string& src, ArtKind kind, const std::string& slotId) {
+    int w = 0, h = 0;
+    const img::Check check = img::probe(src, w, h);
+    if (check == img::Check::TooLarge) return ArtErr::TooLarge;
+    if (check != img::Check::Ok) return ArtErr::BadImage;
+
+    const bool cover = kind == ArtKind::Cover;
+    applog::line("apply 3: decoding %dx%d", w, h);
+    std::unique_ptr<SDL_Surface, decltype(&SDL_FreeSurface)> s(
+        img::loadCropped(src, cover ? kCoverSide : art::kHeroW, cover ? kCoverSide : art::kHeroH, true),
+        &SDL_FreeSurface);
+    if (!s) return ArtErr::BadImage;
+    if (abort_.load()) return ArtErr::Cancelled;
+
+    applog::line("apply 4: encoding %dx%d as JPEG", s->w, s->h);
+    img::JpegData jpg;
+    const img::Encode enc = img::encodeJpeg(s.get(), jpg);
+    if (enc == img::Encode::NoMemory) return ArtErr::NoMemory;
+    if (enc != img::Encode::Ok) return ArtErr::EncodeFailed;
+    s.reset();
+    if (abort_.load()) return ArtErr::Cancelled;
+
+    const std::string dest = pickedPath(kind, slotId), tmp = dest + ".tmp";
+    applog::line("apply 5: writing %zu bytes to %s", jpg.size, tmp.c_str());
+    if (!fsx::mkdirs(dirFor(kind)) || !fsx::writeFile(tmp, jpg.bytes.get(), jpg.size)) {
+        applog::line("apply 5: write failed: %s", std::strerror(errno));
+        return ArtErr::WriteFailed;
+    }
+    applog::line("apply 6: renaming to %s", dest.c_str());
+    if (!fsx::safeRename(tmp, dest)) {
+        applog::line("apply 6: rename failed: %s", std::strerror(errno));
+        remove(tmp.c_str());
+        return ArtErr::WriteFailed;
+    }
+    return ArtErr::None;
 }
 
 SDL_Surface* ArtworkService::loadThumb(const ArtThumbRequest& req, bool& cancelled) {

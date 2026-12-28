@@ -2,6 +2,7 @@
 #include "ui/screen_settings.hpp"
 #include "ui/i18n.hpp"
 
+#include "media/album_art.hpp"
 #include "util/fs.hpp"
 
 #include <SDL2/SDL_image.h>
@@ -234,9 +235,7 @@ void SettingsScreen::selectTab(SettingsTab nextTab, SDL_Renderer* sdlRen, GameRe
 
     switch (tab_) {
         case SettingsTab::AudioMusik:
-            if (!audio.stats().folderExists && audio.tracks().empty()) {
-                audio.scanUserTracks();
-            }
+            if (!audio.stats(MusicSource::UserTracks).folderExists) audio.scan(MusicSource::UserTracks);
             break;
         case SettingsTab::PenyimpananByoa:
             refreshStorageCache(games, settings);
@@ -279,7 +278,7 @@ void SettingsScreen::refreshStorageCache(const GameRegistry& games, const Settin
     byoaBytes_  = fsx::dirSizeBounded(byoa, 3, 2500);
     saveBytes_  = fsx::dirSizeBounded(saveDir, 2, 600) +
                   fsx::dirSizeBounded(std::string(Settings::kDir) + "/backups", 2, 400);
-    cacheBytes_ = fsx::dirSizeBounded(cacheDir, 2, 400);
+    cacheBytes_ = fsx::dirSizeBounded(cacheDir, 2, 2500);
 
     int carl = games.indexOf("carlnx");
     bool fallbackMod = (carl >= 0 && games.state((size_t)carl).moddedPresent);
@@ -509,6 +508,19 @@ SettingsCmd SettingsScreen::activateTema(int row, int col, int dir, Settings& se
     return SettingsCmd::None;
 }
 
+// Restores the defaults and applies those that take effect outside this screen.
+static void applyDefaults(Settings& settings, AudioManager& audio) {
+    settings.resetDefaults();
+    settings.lastBgmTrack = audio.launcherTrackId(); // a bookmark, not a preference
+    i18n::setLang(settings.lang);
+    audio.applyBgmSettings(settings.bgmEnabled, settings.bgmVolume);
+    audio.setPlayerVolume(settings.playerVolume);
+    audio.setSfxVolume(settings.uiSfxVolume);
+    audio.setUserTracksDir(settings.userTracksDir);
+    audio.scan(MusicSource::UserTracks);
+    settings.save();
+}
+
 SettingsCmd SettingsScreen::activateAudio(int row, int col, int dir, Settings& settings,
                                           AudioManager& audio) {
     int step = (dir == 0) ? 10 : (dir * 10);
@@ -538,16 +550,25 @@ SettingsCmd SettingsScreen::activateAudio(int row, int col, int dir, Settings& s
         int next = settings.uiSfxVolume + step;
         if (dir == 0 && next > 100) next = 0;
         settings.uiSfxVolume = std::max(0, std::min(100, next));
+        audio.setSfxVolume(settings.uiSfxVolume);
+        audio.playSfx(Sfx::Confirm); // lets the user hear the new level
         settings.save();
         return SettingsCmd::None;
     }
     if (row == 4) {
+        settings.autoAlbumArt = !settings.autoAlbumArt;
+        settings.save();
+        return SettingsCmd::None;
+    }
+    if (row == 5) {
         if (col == 0) {
-            audio.scanUserTracks();
-            char buf[96];
-            std::snprintf(buf, sizeof(buf), L("User Tracks dipindai: %d file audio ditemukan",
-                                              "User Tracks scanned: %d audio file(s) found"),
-                          audio.stats().totalFiles);
+            audio.scan(MusicSource::Launcher);
+            audio.scan(MusicSource::UserTracks);
+            char buf[128];
+            std::snprintf(buf, sizeof(buf), L("Musik Peluncur: %d lagu, User Tracks: %d lagu",
+                                              "Launcher Music: %d songs, User Tracks: %d songs"),
+                          (int)audio.tracks(MusicSource::Launcher).size(),
+                          (int)audio.tracks(MusicSource::UserTracks).size());
             return emitToast(buf, SettingsCmd::ToastSuccess);
         }
         return SettingsCmd::OpenMusicPlayer;
@@ -591,7 +612,9 @@ SettingsCmd SettingsScreen::activateStorage(int row, int col, GameRegistry& game
                                "BYOA assets & microSD storage rescanned"),
                              SettingsCmd::ToastSuccess);
         }
-        int removed = fsx::cleanDirFiles(std::string(Settings::kDir) + "/cache");
+        // Strictly the two download folders: applied covers/, heroes/ and the user's own pictures
+        // are never touched.
+        int removed = fsx::cleanDirFiles(std::string(Settings::kDir) + "/cache") + AlbumArtService::clearCache();
         refreshStorageCache(games, settings);
         char buf[96];
         std::snprintf(buf, sizeof(buf), L("Cache dibersihkan (%d file sementara dihapus)",
@@ -791,11 +814,7 @@ SettingsCmd SettingsScreen::handleButtons(uint64_t down, uint64_t nav, SDL_Rende
     // Global per-submenu X / Y shortcuts matching FooterBar prompts
     if (down & HidNpadButton_Y) {
         if (tab_ == SettingsTab::Umum) {
-            settings.resetDefaults();
-            i18n::setLang(settings.lang);
-            audio.applyBgmSettings(settings.bgmEnabled, settings.bgmVolume);
-            audio.setPlayerVolume(settings.playerVolume);
-            settings.save();
+            applyDefaults(settings, audio);
             return emitToast(L("Pengaturan dikembalikan ke default (Grove Emerald)",
                                "Settings restored to defaults (Grove Emerald)"),
                              SettingsCmd::ToastSuccess);
@@ -808,7 +827,7 @@ SettingsCmd SettingsScreen::handleButtons(uint64_t down, uint64_t nav, SDL_Rende
             return emitToast(std::string(L("Pratinjau tema: ", "Theme preview: ")) + themeDisplayName(settings.theme),
                              SettingsCmd::ToastInfo);
         }
-        if (tab_ == SettingsTab::AudioMusik) return activateAudio(4, 0, 0, settings, audio);
+        if (tab_ == SettingsTab::AudioMusik) return activateAudio(5, 0, 0, settings, audio);
         if (tab_ == SettingsTab::PenyimpananByoa) return activateStorage(4, 0, games, settings, updater);
         if (tab_ == SettingsTab::PembaruanOtomatis) return activateOta(2, 1, games, settings, updater);
         if (tab_ == SettingsTab::DataLog) return activateDataLog(0, games, updater);
@@ -886,18 +905,18 @@ SettingsCmd SettingsScreen::handleButtons(uint64_t down, uint64_t nav, SDL_Rende
                 rowFocus_ = std::max(0, rowFocus_ - 1);
                 colFocus_ = 0;
             } else if (nav & HidNpadButton_AnyDown) {
-                rowFocus_ = std::min(4, rowFocus_ + 1);
+                rowFocus_ = std::min(5, rowFocus_ + 1);
                 colFocus_ = 0;
             } else if (nav & HidNpadButton_AnyLeft) {
                 if (rowFocus_ >= 1 && rowFocus_ <= 3) {
                     return activateAudio(rowFocus_, 0, -1, settings, audio);
                 }
-                if (rowFocus_ == 4 && colFocus_ > 0) --colFocus_;
+                if (rowFocus_ == 5 && colFocus_ > 0) --colFocus_;
                 else inPanel_ = false;
             } else if (nav & HidNpadButton_AnyRight) {
                 if (rowFocus_ >= 1 && rowFocus_ <= 3) {
                     return activateAudio(rowFocus_, 0, 1, settings, audio);
-                } else if (rowFocus_ == 4) {
+                } else if (rowFocus_ == 5) {
                     colFocus_ = std::min(1, colFocus_ + 1);
                 }
             } else if (down & HidNpadButton_A) {
@@ -1035,6 +1054,8 @@ void SettingsScreen::handleTouchDrag(float /*dx*/, float dy, float curX, float /
                 scrubDirty_ = true;
             } else if (scrubSliderIdx_ == 2 && pct != settings.uiSfxVolume) {
                 settings.uiSfxVolume = pct;
+                audio.setSfxVolume(pct);
+                audio.playSfx(Sfx::Move);
                 scrubDirty_ = true;
             }
         }
@@ -1072,10 +1093,7 @@ SettingsCmd SettingsScreen::handleTap(float x, float y, SDL_Renderer* sdlRen, Ga
     if (fa == 2) {
         // Contextual X / Y footer tap
         if (tab_ == SettingsTab::Umum) {
-            settings.resetDefaults();
-            i18n::setLang(settings.lang);
-            audio.applyBgmSettings(settings.bgmEnabled, settings.bgmVolume);
-            settings.save();
+            applyDefaults(settings, audio);
             return emitToast(L("Pengaturan dikembalikan ke default (Grove Emerald)",
                                "Settings restored to defaults (Grove Emerald)"),
                              SettingsCmd::ToastSuccess);
@@ -1085,7 +1103,7 @@ SettingsCmd SettingsScreen::handleTap(float x, float y, SDL_Renderer* sdlRen, Ga
             settings.save();
             return SettingsCmd::None;
         }
-        if (tab_ == SettingsTab::AudioMusik) return activateAudio(4, 0, 0, settings, audio);
+        if (tab_ == SettingsTab::AudioMusik) return activateAudio(5, 0, 0, settings, audio);
         if (tab_ == SettingsTab::PenyimpananByoa) return activateStorage(4, 0, games, settings, updater);
         if (tab_ == SettingsTab::PembaruanOtomatis) return activateOta(2, 1, games, settings, updater);
         if (tab_ == SettingsTab::DataLog) return activateDataLog(0, games, updater);
@@ -1419,22 +1437,23 @@ void SettingsScreen::drawTema(Renderer& r, const DashCtx& ctx) {
 
 void SettingsScreen::drawAudio(Renderer& r, const DashCtx& ctx) {
     drawPanelHeader(r, L("Audio & Musik",
-                         "Audio & Music"), L("Volume antarmuka, musik latar beranda & folder User Tracks",
-                                          "Interface volume, menu music & User Tracks folder"));
+                         "Audio & Music"), L("Volume, musik latar, cover album & folder musik",
+                                          "Volume, background music, album art & music folders"));
     const ThemePalette& pal = themePalette(ctx.settings.theme);
 
-    const SDL_FRect topCard{kPanelX, 152.f, kPanelW, 244.f};
+    const SDL_FRect topCard{kPanelX, 152.f, kPanelW, 270.f};
     ui::drawGlassCard(r, ctx, topCard, 14.f);
 
-    const char* const kAudLabels[4] = {
+    const char* const kAudLabels[5] = {
         L("Musik Latar di Beranda (Menu BGM)", "Menu Background Music (BGM)"),
         L("Volume Musik Latar (BGM)", "Background Music Volume (BGM)"),
         L("Volume Pemutar User Tracks", "User Tracks Player Volume"),
         L("Volume Efek Suara Navigasi UI", "UI Navigation Sound Volume"),
+        L("Unduh Otomatis Cover Album", "Auto-Download Album Art"),
     };
 
-    const float rowH = topCard.h / 4.f;
-    for (int i = 0; i < 4; ++i) {
+    const float rowH = topCard.h / 5.f;
+    for (int i = 0; i < 5; ++i) {
         SDL_FRect rowRc{topCard.x + 4.f, topCard.y + i * rowH, topCard.w - 8.f, rowH};
         panelHits_.push_back({i, 0, rowRc});
 
@@ -1455,6 +1474,11 @@ void SettingsScreen::drawAudio(Renderer& r, const DashCtx& ctx) {
         float rx = topCard.x + topCard.w - 24.f;
         if (i == 0) {
             ui::drawToggleSwitch(r, ctx, rx, cy, ctx.settings.bgmEnabled);
+        } else if (i == 4) {
+            const float note = (float)r.textWidth(kAudLabels[i], 15, foc);
+            r.textFit(L("Mengirim nama artis, judul & album ke MusicBrainz", "Sends artist, title & album names to MusicBrainz"),
+                      topCard.x + 24.f + note + 18.f, cy, 12, kDim, rx - 64.f - (topCard.x + 24.f + note + 18.f));
+            ui::drawToggleSwitch(r, ctx, rx, cy, ctx.settings.autoAlbumArt);
         } else {
             int val = (i == 1) ? ctx.settings.bgmVolume
                                : (i == 2 ? ctx.settings.playerVolume : ctx.settings.uiSfxVolume);
@@ -1473,38 +1497,36 @@ void SettingsScreen::drawAudio(Renderer& r, const DashCtx& ctx) {
         }
     }
 
-    // Bottom Card: User Tracks Directory & Quick Actions
-    const SDL_FRect botCard{kPanelX, 412.f, kPanelW, 178.f};
+    // Bottom Card: music folders & quick actions
+    const SDL_FRect botCard{kPanelX, 436.f, kPanelW, 218.f};
     ui::drawGlassCard(r, ctx, botCard, 14.f);
+    r.texture(ctx.icons.get(Icon::Music), {botCard.x + 22.f, botCard.y + 17.f, 20.f, 20.f}, pal.accentSoft);
+    r.text(L("Folder Musik", "Music Folders"), botCard.x + 50.f, botCard.y + 27.f, 16, kWhite, true);
+    r.text("MP3, FLAC, OGG, WAV, OPUS", botCard.x + botCard.w - 24.f, botCard.y + 27.f, 13, kDim, false, HAlign::Right);
 
-    const UserTracksStats& st = ctx.audio.stats();
-    r.texture(ctx.icons.get(Icon::Music), {botCard.x + 22.f, botCard.y + 20.f, 20.f, 20.f}, pal.accentSoft);
-    r.text(L("Direktori User Tracks (Radio & Pemutar Bawaan)",
-             "User Tracks Folder (Radio & Built-in Player)"), botCard.x + 50.f, botCard.y + 30.f, 16,
-           kWhite, true);
-
-    char cntBuf[48];
-    std::snprintf(cntBuf, sizeof(cntBuf), L("%d Lagu Terdeteksi", "%d Tracks Found"), st.totalFiles);
-    ui::drawBadgePill(r, botCard.x + botCard.w - 22.f, botCard.y + 30.f, cntBuf,
-                      st.totalFiles > 0 ? ui::BadgeTone::Emerald : ui::BadgeTone::Neutral,
-                      ctx.settings.theme, 12, false, nullptr, Icon::Check, HAlign::Right);
-
-    r.textFit(ctx.settings.userTracksDir, botCard.x + 24.f, botCard.y + 62.f, 14, kMuted,
-              botCard.w - 48.f);
-    r.text(L("Format didukung: MP3, FLAC, OGG, WAV, OPUS (Otomatis jeda BGM saat memutar lagu)",
-             "Supported: MP3, FLAC, OGG, WAV, OPUS (BGM pauses automatically during playback)"),
-           botCard.x + 24.f, botCard.y + 88.f, 13, kDim);
+    for (int i = 0; i < 2; ++i) {
+        const MusicSource src = (MusicSource)i;
+        const float y = botCard.y + 60.f + i * 47.f;
+        const int n = (int)ctx.audio.tracks(src).size();
+        r.text(i == 0 ? L("Musik Peluncur (musik latar)", "Launcher Music (background music)")
+                      : L("User Tracks (radio CarlNX)", "User Tracks (CarlNX radio)"), botCard.x + 24.f, y, 14, kWhite);
+        r.textFit(ctx.audio.stats(src).folder, botCard.x + 24.f, y + 20.f, 13, kMuted, botCard.w - 200.f);
+        char cnt[48];
+        std::snprintf(cnt, sizeof(cnt), L("%d Lagu", "%d Songs"), n);
+        ui::drawBadgePill(r, botCard.x + botCard.w - 22.f, y + 9.f, cnt,
+                          n > 0 ? ui::BadgeTone::Emerald : ui::BadgeTone::Neutral, ctx.settings.theme, 12, false, nullptr,
+                          Icon::Check, HAlign::Right);
+    }
 
     const float btnW = (botCard.w - 48.f - 16.f) * 0.5f;
-    SDL_FRect b1{botCard.x + 24.f, botCard.y + 116.f, btnW, 44.f};
-    SDL_FRect b2{b1.x + btnW + 16.f, botCard.y + 116.f, btnW, 44.f};
-    panelHits_.push_back({4, 0, b1});
-    panelHits_.push_back({4, 1, b2});
-
-    ui::drawPrimaryButton(r, ctx, b1, L("Pindai Folder User Tracks", "Scan User Tracks Folder"),
-                          inPanel_ && rowFocus_ == 4 && colFocus_ == 0, Icon::Count, Btn::X);
+    SDL_FRect b1{botCard.x + 24.f, botCard.y + 160.f, btnW, 44.f};
+    SDL_FRect b2{b1.x + btnW + 16.f, b1.y, btnW, 44.f};
+    panelHits_.push_back({5, 0, b1});
+    panelHits_.push_back({5, 1, b2});
+    ui::drawPrimaryButton(r, ctx, b1, L("Pindai Folder Musik", "Scan Music Folders"),
+                          inPanel_ && rowFocus_ == 5 && colFocus_ == 0, Icon::Count, Btn::X);
     ui::drawSecondaryButton(r, ctx, b2, L("Buka Pemutar Musik", "Open Music Player"),
-                            inPanel_ && rowFocus_ == 4 && colFocus_ == 1, Icon::Music);
+                            inPanel_ && rowFocus_ == 5 && colFocus_ == 1, Icon::Music);
 }
 
 // ---------------------------------------------------------------- Submenu 4: Penyimpanan & BYOA

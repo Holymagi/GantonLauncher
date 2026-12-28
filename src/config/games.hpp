@@ -49,7 +49,8 @@ struct GameState {
     std::string resolvedNro;      // the main .nro found on SD (vanillaNro or altNro), empty if none
     std::string resolvedModdedNro;
     bool tracksSessions = false;  // the game writes a session log we can read
-    time_t lastPlayed = 0;        // 0 = never / unknown
+    bool hasSessions = false;     // at least one session log exists
+    time_t lastPlayed = 0;        // 0 = never, or unknown if hasSessions
     int playSeconds = 0;          // summed from the available session logs
     std::vector<DirCheck> dirs;
     std::vector<std::string> missing;

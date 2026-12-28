@@ -5,6 +5,7 @@
 #include "platform/switch_sys.hpp"
 #include "ui/renderer.hpp"
 #include "util/fs.hpp"
+#include "util/log.hpp"
 
 #include <string>
 #include <switch.h>
@@ -15,6 +16,7 @@ int main(int argc, char* argv[]) {
 
     bool romfsOk = R_SUCCEEDED(romfsInit());
     sys::init();
+    applog::start();
 
     // Font resolution:
     // 1. Optional user override on SD card or RomFS (keep fontBuf alive until renderer shuts down).
@@ -47,6 +49,7 @@ int main(int argc, char* argv[]) {
             app.shutdown();
         }
         renderer.shutdown();
+        applog::line(nextNro.empty() ? "closed normally" : "closed normally, starting a game");
     }
 
     sys::exit();

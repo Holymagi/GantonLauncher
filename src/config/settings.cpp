@@ -71,6 +71,8 @@ void Settings::load() {
         else if (key == "player_volume") playerVolume = parseIntClamp(val, 85, 0, 100);
         else if (key == "ui_sfx_volume") uiSfxVolume = parseIntClamp(val, 80, 0, 100);
         else if (key == "user_tracks_dir" && !val.empty()) userTracksDir = val;
+        else if (key == "last_bgm_track") lastBgmTrack = val;
+        else if (key == "auto_album_art") autoAlbumArt = parseBool(val, true);
         else if (key == "byoa_dir" && !val.empty()) byoaDir = val;
         else if (key == "asi_dir" && !val.empty()) asiDir = val;
         else if (key == "auto_backup_save") autoBackupSave = parseBool(val, true);
@@ -103,6 +105,8 @@ bool Settings::save() const {
     out += "player_volume=" + std::to_string(std::max(0, std::min(100, playerVolume))) + "\n";
     out += "ui_sfx_volume=" + std::to_string(std::max(0, std::min(100, uiSfxVolume))) + "\n";
     out += "user_tracks_dir=" + (userTracksDir.empty() ? std::string(kDefaultTrackDir) : userTracksDir) + "\n";
+    out += "last_bgm_track=" + lastBgmTrack + "\n";
+    out += std::string("auto_album_art=") + (autoAlbumArt ? "1" : "0") + "\n";
     out += "byoa_dir=" + (byoaDir.empty() ? std::string(kDefaultByoaDir) : byoaDir) + "\n";
     out += "asi_dir=" + (asiDir.empty() ? std::string(kDefaultAsiDir) : asiDir) + "\n";
     out += std::string("auto_backup_save=") + (autoBackupSave ? "1" : "0") + "\n";

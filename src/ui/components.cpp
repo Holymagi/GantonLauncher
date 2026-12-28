@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/components.hpp"
+#include "ui/bar_layout.hpp"
 #include "ui/i18n.hpp"
 
 #include <algorithm>
@@ -84,6 +85,7 @@ void drawMiniJoyconGlyph(Renderer& r, float x, float yCenter, Color col) {
 
 void drawTopBar(Renderer& r, const DashCtx& ctx, TopBarModel& model) {
     const ThemePalette& pal = themePalette(ctx.settings.theme);
+    r.clearClip(); // the header is outside every content area, so a clip still open would hide it
 
     r.fillRect({0.f, 0.f, (float)Renderer::W, kTopBarH}, Color(8, 13, 17, 236));
     r.fillRect({0.f, kTopBarH - 1.f, (float)Renderer::W, 1.f}, Color(255, 255, 255, 20));
@@ -95,74 +97,9 @@ void drawTopBar(Renderer& r, const DashCtx& ctx, TopBarModel& model) {
     std::string verStr = std::string("v") + GL_VERSION_STR;
     int verW = r.text(verStr, kPadX + brandW + 8.f, cy + 1.f, 14, kTextMuted, false);
     r.fillCircle(kPadX + brandW + 8.f + verW + 7.f, cy - 4.f, 3.5f, pal.accent);
+    const float brandEnd = kPadX + brandW + 8.f + verW + 11.f;
 
-    // 2. Center: Home L/R Tab Pill OR Breadcrumb Pill
-    model.breadcrumbBackRect = {0, 0, 0, 0};
-    for (auto& trc : model.homeTabRects) trc = {0, 0, 0, 0};
-
-    if (model.isHomeTabs) {
-        const char* const kTabs[4] = {L("Beranda", "Home"), L("Pustaka", "Library"), "Custom", L("Utilitas", "Utilities")};
-        const float itemPad = 18.f;
-        float widths[4] = {};
-        float pillW = 12.f;
-        for (int i = 0; i < 4; ++i) {
-            widths[i] = (float)r.textWidth(kTabs[i], 14, true) + itemPad * 2.f;
-            pillW += widths[i];
-        }
-        const float pillH = 34.f;
-        SDL_FRect pill{(Renderer::W - pillW) * 0.5f, cy - pillH * 0.5f, pillW, pillH};
-        r.fillRoundRect(pill, pillH * 0.5f, Color(20, 28, 33, 215));
-        r.strokeRoundRect(pill, pillH * 0.5f, 1.f, Color(255, 255, 255, 30));
-
-        drawShoulderKeycap(r, "L", pill.x - 36.f, cy);
-        drawShoulderKeycap(r, "R", pill.x + pill.w + 12.f, cy);
-
-        float tx = pill.x + 6.f;
-        for (int i = 0; i < 4; ++i) {
-            SDL_FRect tabRc{tx, pill.y + 4.f, widths[i], pillH - 8.f};
-            model.homeTabRects[i] = tabRc;
-            bool active = (i == model.activeHomeTab);
-            bool pressed = ctx.touch.active && rectContains(tabRc, ctx.touch.x, ctx.touch.y);
-            drawTabPill(r, tabRc, pal, active, pressed);
-            r.text(kTabs[i], tabRc.x + tabRc.w * 0.5f, cy, 14,
-                   active ? pal.accentSoft : kTextMuted, active, HAlign::Center);
-            tx += widths[i];
-        }
-    } else if (!model.breadcrumbs.empty()) {
-        const int fs = 14;
-        const float segGap = 10.f;
-        const float kCrumbMaxW = 260.f; // long photo file names must not reach the side chrome
-        const int chevW = r.textWidth(">", 13, false);
-        float innerW = 0.f;
-        for (size_t i = 0; i < model.breadcrumbs.size(); ++i) {
-            bool last = (i + 1 == model.breadcrumbs.size());
-            innerW += std::min(kCrumbMaxW, (float)r.textWidth(model.breadcrumbs[i], fs, last));
-            if (!last) innerW += segGap * 2.f + chevW;
-        }
-        const float pillW = innerW + 32.f;
-        const float pillH = 32.f;
-        SDL_FRect pill{(Renderer::W - pillW) * 0.5f, cy - pillH * 0.5f, pillW, pillH};
-        r.fillRoundRect(pill, pillH * 0.5f, Color(20, 28, 33, 222));
-        r.strokeRoundRect(pill, pillH * 0.5f, 1.f, Color(255, 255, 255, 34));
-
-        float tx = pill.x + 16.f;
-        for (size_t i = 0; i < model.breadcrumbs.size(); ++i) {
-            bool last = (i + 1 == model.breadcrumbs.size());
-            int sw = r.textFit(model.breadcrumbs[i], tx, cy, fs, last ? kWhite : kTextMuted,
-                               kCrumbMaxW, last);
-            if (i == 0 && model.breadcrumbs.size() > 1) {
-                model.breadcrumbBackRect = {pill.x, pill.y, (tx - pill.x) + sw + segGap, pillH};
-            }
-            tx += sw;
-            if (!last) {
-                tx += segGap;
-                tx += r.text(">", tx, cy, 13, kTextDim, false);
-                tx += segGap;
-            }
-        }
-    }
-
-    // 3. Right: Clock, Battery %, Wi-Fi, and Hardware Status Pill
+    // 2. Right: Clock, Battery %, Wi-Fi, and Hardware Status Pill
     const sys::Status& st = ctx.status;
     float x = kRightX;
     char buf[64];
@@ -201,7 +138,8 @@ void drawTopBar(Renderer& r, const DashCtx& ctx, TopBarModel& model) {
     Color hwBorder = !ctx.fullRam ? kRed.withAlpha(0.65f)
                                   : (st.isEmuOrNoClock ? kAmber.withAlpha(0.55f)
                                                        : Color(255, 255, 255, 34));
-    int hwTw = r.textWidth(hwText, 12, !ctx.fullRam || st.isEmuOrNoClock);
+    const float kHwMaxW = 190.f;
+    const float hwTw = std::min(kHwMaxW, (float)r.textWidth(hwText, 12, !ctx.fullRam || st.isEmuOrNoClock));
     float hwW = 14.f + 14.f + 7.f + hwTw + 14.f;
     SDL_FRect hwRc{x - hwW, cy - 14.f, hwW, 28.f};
     model.hwPillRect = hwRc;
@@ -211,8 +149,92 @@ void drawTopBar(Renderer& r, const DashCtx& ctx, TopBarModel& model) {
                                           : Color(20, 28, 33, 220));
     r.strokeRoundRect(hwRc, 14.f, 1.f, hwBorder);
     drawMiniJoyconGlyph(r, hwRc.x + 12.f, cy, hwCol);
-    r.text(hwText, hwRc.x + 33.f, cy, 12, !ctx.fullRam ? kRed : (st.isEmuOrNoClock ? kAmber : kWhite),
-           !ctx.fullRam || st.isEmuOrNoClock);
+    r.textFit(hwText, hwRc.x + 33.f, cy, 12, !ctx.fullRam ? kRed : (st.isEmuOrNoClock ? kAmber : kWhite), kHwMaxW,
+              !ctx.fullRam || st.isEmuOrNoClock);
+
+    // 3. Center: Home L/R tabs or breadcrumbs. Centred on the screen when there is room, otherwise
+    //    moved (and, if need be, tightened) to stay clear of the brand and the status pill.
+    const float kBarGap = 16.f;
+    const float zoneL = brandEnd + kBarGap, zoneR = hwRc.x - kBarGap;
+    model.breadcrumbBackRect = {0, 0, 0, 0};
+    for (auto& trc : model.homeTabRects) trc = {0, 0, 0, 0};
+
+    if (model.isHomeTabs) {
+        const char* const kTabs[4] = {L("Beranda", "Home"), L("Pustaka", "Library"), "Custom", L("Utilitas", "Utilities")};
+        const float kKeycapW = 36.f; // [L] or [R] with its gap
+        struct Fit { int fs; float pad; };
+        static constexpr Fit kFits[] = {{14, 18.f}, {14, 14.f}, {14, 10.f}, {13, 10.f}, {12, 8.f}, {11, 6.f}};
+        int fs = 14;
+        float widths[4] = {};
+        float pillW = 0.f;
+        for (const Fit& f : kFits) {
+            fs = f.fs;
+            pillW = 12.f;
+            for (int i = 0; i < 4; ++i) {
+                widths[i] = (float)r.textWidth(kTabs[i], fs, true) + f.pad * 2.f;
+                pillW += widths[i];
+            }
+            if (pillW + kKeycapW * 2.f <= zoneR - zoneL) break;
+        }
+        const float pillH = 34.f;
+        const float px = placeBetween(pillW + kKeycapW * 2.f, Renderer::W * 0.5f, zoneL, zoneR) + kKeycapW;
+        SDL_FRect pill{px, cy - pillH * 0.5f, pillW, pillH};
+        r.fillRoundRect(pill, pillH * 0.5f, Color(20, 28, 33, 215));
+        r.strokeRoundRect(pill, pillH * 0.5f, 1.f, Color(255, 255, 255, 30));
+
+        drawShoulderKeycap(r, "L", pill.x - 36.f, cy);
+        drawShoulderKeycap(r, "R", pill.x + pill.w + 12.f, cy);
+
+        float tx = pill.x + 6.f;
+        for (int i = 0; i < 4; ++i) {
+            SDL_FRect tabRc{tx, pill.y + 4.f, widths[i], pillH - 8.f};
+            model.homeTabRects[i] = tabRc;
+            bool active = (i == model.activeHomeTab);
+            bool pressed = ctx.touch.active && rectContains(tabRc, ctx.touch.x, ctx.touch.y);
+            drawTabPill(r, tabRc, pal, active, pressed);
+            r.text(kTabs[i], tabRc.x + tabRc.w * 0.5f, cy, fs,
+                   active ? pal.accentSoft : kTextMuted, active, HAlign::Center);
+            tx += widths[i];
+        }
+    } else if (!model.breadcrumbs.empty()) {
+        const int fs = 14;
+        const float segGap = 10.f;
+        const float kCrumbMaxW = 260.f; // long photo file names must not reach the side chrome
+        const int chevW = r.textWidth(">", 13, false);
+        std::vector<float> crumbW(model.breadcrumbs.size());
+        float pillW = 32.f;
+        for (size_t i = 0; i < crumbW.size(); ++i) {
+            const bool last = (i + 1 == crumbW.size());
+            crumbW[i] = std::min(kCrumbMaxW, (float)r.textWidth(model.breadcrumbs[i], fs, last));
+            pillW += crumbW[i] + (last ? 0.f : segGap * 2.f + chevW);
+        }
+        if (pillW > zoneR - zoneL) { // shorten the longest entry
+            float& longest = *std::max_element(crumbW.begin(), crumbW.end());
+            const float cutW = std::min(pillW - (zoneR - zoneL), std::max(0.f, longest - 48.f));
+            longest -= cutW;
+            pillW -= cutW;
+        }
+        const float pillH = 32.f;
+        SDL_FRect pill{placeBetween(pillW, Renderer::W * 0.5f, zoneL, zoneR), cy - pillH * 0.5f, pillW, pillH};
+        r.fillRoundRect(pill, pillH * 0.5f, Color(20, 28, 33, 222));
+        r.strokeRoundRect(pill, pillH * 0.5f, 1.f, Color(255, 255, 255, 34));
+
+        float tx = pill.x + 16.f;
+        for (size_t i = 0; i < model.breadcrumbs.size(); ++i) {
+            bool last = (i + 1 == model.breadcrumbs.size());
+            int sw = r.textFit(model.breadcrumbs[i], tx, cy, fs, last ? kWhite : kTextMuted,
+                               crumbW[i], last);
+            if (i == 0 && model.breadcrumbs.size() > 1) {
+                model.breadcrumbBackRect = {pill.x, pill.y, (tx - pill.x) + sw + segGap, pillH};
+            }
+            tx += sw;
+            if (!last) {
+                tx += segGap;
+                tx += r.text(">", tx, cy, 13, kTextDim, false);
+                tx += segGap;
+            }
+        }
+    }
 }
 
 // ---------------------------------------------------------------- FooterBar
@@ -220,6 +242,7 @@ void drawTopBar(Renderer& r, const DashCtx& ctx, TopBarModel& model) {
 void drawFooterBar(Renderer& r, const DashCtx& ctx, std::vector<FooterItem>& items,
                    FooterVariant variant) {
     const ThemePalette& pal = themePalette(ctx.settings.theme);
+    r.clearClip(); // see drawTopBar()
 
     r.fillRect({0.f, kFooterY, (float)Renderer::W, kFooterH}, Color(8, 12, 16, 244));
     r.fillRect({0.f, kFooterY, (float)Renderer::W, 1.f}, Color(255, 255, 255, 22));
@@ -227,7 +250,7 @@ void drawFooterBar(Renderer& r, const DashCtx& ctx, std::vector<FooterItem>& ite
     float cx = kPadX;
     for (FooterItem& it : items) {
         int lw = r.textWidth(it.label, 14, false);
-        float badgeW = (it.btn != Btn::None) ? 29.f : 0.f;
+        const float badgeW = (it.btn != Btn::None ? 29.f : 0.f) + (it.btn2 != Btn::None ? 25.f : 0.f);
         float totalW = badgeW + lw + 12.f;
         it.rect = {cx - 6.f, kFooterCY - 18.f, totalW, 36.f};
 
@@ -239,8 +262,9 @@ void drawFooterBar(Renderer& r, const DashCtx& ctx, std::vector<FooterItem>& ite
         float tx = cx;
         if (it.btn != Btn::None) {
             drawColorButtonBadge(r, it.btn, tx, kFooterCY);
-            tx += 29.f;
+            if (it.btn2 != Btn::None) drawColorButtonBadge(r, it.btn2, tx + 25.f, kFooterCY);
         }
+        tx += badgeW;
         r.text(it.label, tx, kFooterCY, 14, kWhite, false);
         cx += badgeW + lw + 28.f;
     }
@@ -263,7 +287,10 @@ void drawFooterBar(Renderer& r, const DashCtx& ctx, std::vector<FooterItem>& ite
                           GL_VERSION_STR);
             break;
     }
-    r.text(rightBuf, kRightX, kFooterCY, 13, kTextDim, false, HAlign::Right);
+    // The hints matter more than the version line, so it gives way in a crowded footer.
+    if (kRightX - r.textWidth(rightBuf, 13, false) >= cx) {
+        r.text(rightBuf, kRightX, kFooterCY, 13, kTextDim, false, HAlign::Right);
+    }
 }
 
 int hitFooterBar(const std::vector<FooterItem>& items, float x, float y) {
@@ -445,6 +472,7 @@ void drawSecondaryButton(Renderer& r, const DashCtx& ctx, const SDL_FRect& rc,
                          : Color(24, 34, 40, 224);
     r.fillRoundRect(rc, radius, fill);
     if (focused) {
+        r.fillRoundRect(rc, radius, Color(pal.accent.r, pal.accent.g, pal.accent.b, 58));
         drawFocusRing(r, rc, radius, 1.f, ctx.settings.theme);
     } else {
         r.strokeRoundRect(rc, radius, 1.f, Color(255, 255, 255, 42));

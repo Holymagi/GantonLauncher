@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include <SDL2/SDL.h>
+
+#include <cstdint>
+#include <cstdlib>
+#include <memory>
 #include <string>
 
 // Size-checked image loading shared by the UI and the artwork worker thread (surfaces only).
@@ -25,9 +29,23 @@ SDL_Surface* downscale(SDL_Surface* src, SDL_Rect crop, int w, int h);
 // own resolution instead of being enlarged.
 SDL_Surface* loadCropped(const std::string& path, int w, int h, bool keepSmall = false);
 
+// Same for a picture held in memory, such as cover art embedded in a music file.
+SDL_Surface* loadCroppedMem(const std::string& bytes, int w, int h);
+
 void roundCorners(SDL_Surface* s, float radiusPx);
 
-// Flattens transparency onto the launcher's dark background and writes a JPEG atomically.
+// A finished JPEG on the heap.
+struct JpegData {
+    std::unique_ptr<uint8_t, decltype(&std::free)> bytes{nullptr, &std::free};
+    size_t size = 0;
+};
+
+enum class Encode { Ok, NoMemory, Failed };
+
+// Flattens transparency onto the launcher's dark background and encodes an RGBA32 surface.
+Encode encodeJpeg(SDL_Surface* s, JpegData& out, int quality = 92);
+
+// encodeJpeg() plus an atomic write.
 bool saveJpeg(SDL_Surface* s, const std::string& path, int quality = 92);
 
 } // namespace img

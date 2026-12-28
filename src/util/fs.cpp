@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstring>
 #include <dirent.h>
+#include <switch.h>
 #include <sys/stat.h>
 
 namespace fsx {
@@ -22,6 +23,23 @@ bool isDir(const std::string& path) {
 bool isFile(const std::string& path) {
     struct stat st;
     return stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode);
+}
+
+int64_t modifiedTime(const std::string& path) {
+    constexpr int64_t kPlausible = 1262304000; // 2010-01-01; anything older is an unset clock
+    struct stat st;
+    if (stat(path.c_str(), &st) != 0) return 0;
+    if ((int64_t)st.st_mtime >= kPlausible) return (int64_t)st.st_mtime;
+
+    // yuzu and its descendants (Eden, Citron...) fill in {created, accessed, modified} but leave the
+    // "valid" flag at 0, so libnx drops the values. The console's own order is {created, modified,
+    // accessed}: with the flag missing, the time we want is in the field libnx calls `accessed`.
+    FsFileSystem* fs = nullptr;
+    char inner[FS_MAX_PATH];
+    if (fsdevTranslatePath(path.c_str(), &fs, inner) == -1 || !fs) return 0;
+    FsTimeStampRaw ts{};
+    if (R_FAILED(fsFsGetFileTimeStampRaw(fs, inner, &ts)) || ts.is_valid) return 0;
+    return (int64_t)ts.accessed >= kPlausible ? (int64_t)ts.accessed : 0;
 }
 
 int countFiles(const std::string& dir) {
@@ -142,19 +160,20 @@ bool readAll(const std::string& path, std::string& out, size_t maxBytes) {
     return true;
 }
 
-bool atomicWrite(const std::string& path, const std::string& data) {
-    const std::string tmp = path + ".tmp";
-    remove(tmp.c_str());
-
-    FILE* f = fopen(tmp.c_str(), "wb");
+bool writeFile(const std::string& path, const void* data, size_t size) {
+    remove(path.c_str());
+    FILE* f = fopen(path.c_str(), "wb");
     if (!f) return false;
-    bool ok = fwrite(data.data(), 1, data.size(), f) == data.size();
+    bool ok = fwrite(data, 1, size, f) == size;
     ok = (fflush(f) == 0) && ok;
     ok = (fclose(f) == 0) && ok;
-    if (!ok) {
-        remove(tmp.c_str());
-        return false;
-    }
+    if (!ok) remove(path.c_str());
+    return ok;
+}
+
+bool atomicWrite(const std::string& path, const std::string& data) {
+    const std::string tmp = path + ".tmp";
+    if (!writeFile(tmp, data.data(), data.size())) return false;
 
     // fsdev: rename() fails with EEXIST if destination exists -> remove first.
     if (remove(path.c_str()) != 0 && errno != ENOENT && exists(path)) {

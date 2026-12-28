@@ -49,7 +49,7 @@ std::string displaySubtitle(const GameDef& d) {
 std::string lastPlayedLabel(const GameState& s) {
     if (!s.tracksSessions) return "--";
     struct tm* lt = s.lastPlayed > 0 ? localtime(&s.lastPlayed) : nullptr;
-    if (!lt) return L("Belum Pernah", "Never");
+    if (!lt) return s.hasSessions ? L("Tidak Diketahui", "Unknown") : L("Belum Pernah", "Never");
     char buf[32];
     std::snprintf(buf, sizeof(buf), "%d %s", lt->tm_mday, i18n::monthShort(lt->tm_mon));
     return buf;
@@ -244,13 +244,12 @@ void GameRegistry::validate(size_t i) {
 
     // Last played date & session playtime summary (strictly read-only from session logs)
     st.tracksSessions = !d.logFile.empty();
-    struct stat lst;
-    if (!d.logFile.empty() && stat(d.logFile.c_str(), &lst) == 0 && S_ISREG(lst.st_mode)) {
-        st.lastPlayed = lst.st_mtime;
-    } else if (!d.prevLogFile.empty() && stat(d.prevLogFile.c_str(), &lst) == 0 &&
-               S_ISREG(lst.st_mode)) {
-        st.lastPlayed = lst.st_mtime;
+    const std::string* newest = nullptr;
+    for (const std::string* log : {&d.logFile, &d.prevLogFile}) {
+        if (!newest && !log->empty() && fsx::isFile(*log)) newest = log;
     }
+    st.hasSessions = newest != nullptr;
+    if (newest) st.lastPlayed = (time_t)fsx::modifiedTime(*newest);
 
     const int secA = parseLastLogUptimeSec(d.logFile);
     const int secB = parseLastLogUptimeSec(d.prevLogFile);

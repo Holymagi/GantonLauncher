@@ -34,6 +34,8 @@ struct Settings {
     int  playerVolume = 85;       // 0..100
     int  uiSfxVolume = 80;        // 0..100
     std::string userTracksDir = kDefaultTrackDir;
+    std::string lastBgmTrack;     // relative to the launcher's music/ folder
+    bool autoAlbumArt = true;     // look up missing covers on MusicBrainz / Cover Art Archive
 
     // Penyimpanan, BYOA & OTA
     std::string byoaDir = kDefaultByoaDir;

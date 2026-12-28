@@ -12,7 +12,6 @@
 #include <cmath>
 #include <cstdio>
 #include <ctime>
-#include <sys/stat.h>
 
 using i18n::L;
 
@@ -26,9 +25,8 @@ const Color kAmber(245, 178, 48, 255);
 const Color kRed(244, 92, 92, 255);
 
 std::string shortDateFromFile(const std::string& path) {
-    struct stat st;
-    if (path.empty() || stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) return L("Sesi", "Session");
-    struct tm* lt = localtime(&st.st_mtime);
+    const time_t when = (time_t)fsx::modifiedTime(path);
+    struct tm* lt = when > 0 ? localtime(&when) : nullptr;
     if (!lt) return L("Sesi", "Session");
     char buf[32];
     std::snprintf(buf, sizeof(buf), "%d %s", lt->tm_mday, i18n::monthShort(lt->tm_mon));
@@ -160,12 +158,17 @@ std::string stripV(const std::string& v) {
     return v;
 }
 
+// Footer entries that are not a plain command
+constexpr int kFooterActivate = 100;
+constexpr int kFooterNextTab = 101;
+
 } // namespace
 
 void GameDetailScreen::open(const GameRegistry& games, int gameIndex,
                             const sys::Status& sysStatus, bool /*fullRam*/) {
     if (games.count() == 0) return;
     gameIdx_ = std::max(0, std::min(gameIndex, (int)games.count() - 1));
+    hasMod_ = games.hasModMode((size_t)gameIdx_);
     subTab_ = 0;
     focusZone_ = 0;
     focusCol_ = 0;
@@ -270,39 +273,69 @@ DetailCmd GameDetailScreen::handleButtons(uint64_t down, uint64_t nav) {
 
     // Horizontal navigation within active zone
     if (nav & HidNpadButton_AnyRight) {
-        if (focusZone_ == 0) focusCol_ = std::min(3, focusCol_ + 1);
+        if (focusZone_ == 0) focusCol_ = std::min(3, focusCol_ + (focusCol_ == 1 && !hasMod_ ? 2 : 1));
         else if (focusZone_ == 1) focusCol_ = std::min(1, focusCol_ + 1);
     } else if (nav & HidNpadButton_AnyLeft) {
-        if (focusZone_ == 0) focusCol_ = std::max(0, focusCol_ - 1);
+        if (focusZone_ == 0) focusCol_ = std::max(0, focusCol_ - (focusCol_ == 3 && !hasMod_ ? 2 : 1));
         else if (focusZone_ == 1) focusCol_ = std::max(0, focusCol_ - 1);
     }
 
-    if (down & HidNpadButton_A) {
-        if (focusZone_ == 0) {
-            if (focusCol_ == 0) {
-                if (curStatus_ == GameStatus::NroMissing && otaManaged_) return DetailCmd::OpenUpdater;
-                return DetailCmd::LaunchGame;
-            }
-            if (focusCol_ == 1) return DetailCmd::OpenArtwork;
-            if (focusCol_ == 2) return DetailCmd::ToggleAsiMode;
-            if (focusCol_ == 3) return DetailCmd::OpenSettings;
-        } else if (focusZone_ == 1) {
-            if (focusCol_ == 0) return DetailCmd::OpenDeviceCheck;
-            if (focusCol_ == 1) {
-                warningDismissed_ = true;
-                focusZone_ = 0;
-                focusCol_ = 0;
-                return DetailCmd::None;
-            }
-        } else if (focusZone_ == 2) {
-            if (subTab_ == 1) return DetailCmd::OpenGallery;
-            if (subTab_ == 2) return otaManaged_ ? DetailCmd::OpenUpdater : DetailCmd::None;
-            if (subTab_ == 3) return DetailCmd::RescanByoa;
-            return DetailCmd::LaunchGame;
-        }
-    }
-
+    if (down & HidNpadButton_A) return activate();
     return DetailCmd::None;
+}
+
+// What [A] does right now. `label` is what the footer calls it.
+DetailCmd GameDetailScreen::focusedCommand(const char*& label) const {
+    label = "";
+    if (focusZone_ == 0) {
+        if (focusCol_ == 1) {
+            label = L("Ganti Artwork", "Change Artwork");
+            return DetailCmd::OpenArtwork;
+        }
+        if (focusCol_ == 2) {
+            label = L("Atur Mod ASI", "Mod ASI Options");
+            return DetailCmd::ToggleAsiMode;
+        }
+        if (focusCol_ == 3) {
+            label = L("Pengaturan", "Settings");
+            return DetailCmd::OpenSettings;
+        }
+    } else if (focusZone_ == 1) {
+        if (focusCol_ == 0) {
+            label = L("Cek Perangkat", "Device Check");
+            return DetailCmd::OpenDeviceCheck;
+        }
+        label = L("Tutup Peringatan", "Dismiss Warning");
+        return DetailCmd::None;
+    } else if (subTab_ == 1) {
+        label = L("Buka Galeri", "Open Gallery");
+        return DetailCmd::OpenGallery;
+    } else if (subTab_ == 2) {
+        if (otaManaged_) label = L("Cek Pembaruan", "Check Updates");
+        return otaManaged_ ? DetailCmd::OpenUpdater : DetailCmd::None;
+    } else if (subTab_ == 3) {
+        label = L("Pindai BYOA", "Scan BYOA");
+        return DetailCmd::RescanByoa;
+    }
+    if (curStatus_ == GameStatus::NroMissing && otaManaged_) {
+        label = L("Cek Pembaruan", "Check Updates");
+        return DetailCmd::OpenUpdater;
+    }
+    label = curStatus_ == GameStatus::NroMissing   ? L("Cara Pasang", "How to Install")
+            : curStatus_ == GameStatus::ComingSoon ? L("Info", "Info")
+                                                   : L("Main", "Play");
+    return DetailCmd::LaunchGame;
+}
+
+DetailCmd GameDetailScreen::activate() {
+    if (focusZone_ == 1 && focusCol_ == 1) {
+        warningDismissed_ = true;
+        focusZone_ = 0;
+        focusCol_ = 0;
+        return DetailCmd::None;
+    }
+    const char* label = "";
+    return focusedCommand(label);
 }
 
 void GameDetailScreen::handleTouchDrag(float dy) {
@@ -314,6 +347,12 @@ DetailCmd GameDetailScreen::handleTap(float x, float y) {
     if (ui::rectContains(topBar_.hwPillRect, x, y)) return DetailCmd::OpenDeviceCheck;
 
     int fa = ui::hitFooterBar(footerItems_, x, y);
+    if (fa == kFooterActivate) return activate();
+    if (fa == kFooterNextTab) {
+        subTab_ = (subTab_ + 1) % 4;
+        scrollPx_ = 0.f;
+        return DetailCmd::None;
+    }
     if (fa != 0) return (DetailCmd)fa;
 
     if (ui::rectContains(playBtnRect_, x, y)) {
@@ -415,25 +454,30 @@ void GameDetailScreen::draw(Renderer& r, const DashCtx& ctx) {
                               focusZone_ == 0 && focusCol_ == 0, Icon::Play, Btn::None, 12.f);
     }
 
-    // 3 Metadata columns: TERAKHIR DIMAINKAN | WAKTU MAIN | FIRMWARE
-    auto drawMetaCol = [&](float mx, const char* head, const std::string& val) {
-        r.text(head, mx, 316.f, 11, kDim, true);
-        r.text(val, mx, 339.f, 16, kWhite, true);
+    // Right side: labelled buttons, so none of them has to be guessed from its icon.
+    const char* const kArtLabel = "Artwork";
+    const char* const kModLabel = "Mod ASI";
+    const char* const kSetLabel = L("Pengaturan", "Settings");
+    float bx = ui::kRightX;
+    auto placeBtn = [&](SDL_FRect& rc, const char* label) {
+        const float w = (float)r.textWidth(label, 15, true) + 22.f + 30.f;
+        rc = {bx - w, 306.f, w, 44.f};
+        bx = rc.x - 12.f;
     };
-    drawMetaCol(268.f, L("TERAKHIR DIMAINKAN", "LAST PLAYED"), lastPlayedLabel(st));
-    drawMetaCol(440.f, L("WAKTU MAIN", "PLAYTIME"), playtimeShort(st));
-    drawMetaCol(570.f, "FIRMWARE", "HOS " + ctx.status.hosVersion);
-
-    // Right side: Artwork, Controller (ASI) & Settings
-    gearBtnRect_ = {ui::kRightX - 44.f, 306.f, 44.f, 44.f};
-    modBtnRect_  = {gearBtnRect_.x - 10.f - 44.f, 306.f, 44.f, 44.f};
-    artBtnRect_  = {modBtnRect_.x - 10.f - 142.f, 306.f, 142.f, 44.f};
-    ui::drawSecondaryButton(r, ctx, artBtnRect_, "Artwork", focusZone_ == 0 && focusCol_ == 1, Icon::Palette,
+    placeBtn(gearBtnRect_, kSetLabel);
+    modBtnRect_ = {0, 0, 0, 0};
+    if (hasMod_) placeBtn(modBtnRect_, kModLabel);
+    placeBtn(artBtnRect_, kArtLabel);
+    ui::drawSecondaryButton(r, ctx, artBtnRect_, kArtLabel, focusZone_ == 0 && focusCol_ == 1, Icon::Palette,
                             Btn::None, 10.f);
-    ui::drawIconButton(r, ctx, modBtnRect_, Icon::Gamepad, focusZone_ == 0 && focusCol_ == 2, 10.f);
-    ui::drawIconButton(r, ctx, gearBtnRect_, Icon::Gear, focusZone_ == 0 && focusCol_ == 3, 10.f);
+    if (hasMod_) {
+        ui::drawSecondaryButton(r, ctx, modBtnRect_, kModLabel, focusZone_ == 0 && focusCol_ == 2, Icon::Gamepad,
+                                Btn::None, 10.f);
+    }
+    ui::drawSecondaryButton(r, ctx, gearBtnRect_, kSetLabel, focusZone_ == 0 && focusCol_ == 3, Icon::Gear,
+                            Btn::None, 10.f);
 
-    // 3. Per-Game Centered OTA Status Pill (fixes v0.3.0 OTA status context bug)
+    // 3. Stats row: last played, playtime, firmware and the update status of this game
     UpdateProgress prog;
     std::vector<UpdateItem> items;
     ctx.updater.snapshot(prog, items);
@@ -445,55 +489,78 @@ void GameDetailScreen::draw(Renderer& r, const DashCtx& ctx) {
         }
     }
 
-    std::string otaText = L("GANTON OTA: SIAP CEK PEMBARUAN", "GANTON OTA: READY TO CHECK");
+    std::string otaText = L("BELUM DICEK", "NOT CHECKED");
     ui::BadgeTone otaTone = ui::BadgeTone::Neutral;
     Icon otaIcon = Icon::Update;
     if (!d.otaManaged) {
         otaText = st.status == GameStatus::ComingSoon
                       ? L("SEGERA HADIR", "COMING SOON")
-                      : L("DIPASANG MANUAL (BYOA)", "MANUAL INSTALL (BYOA)");
+                      : "MANUAL (BYOA)";
         otaTone = ui::BadgeTone::Neutral;
         otaIcon = Icon::Info;
     } else if (prog.phase == UpdatePhase::CheckingManifest) {
-        otaText = L("GANTON OTA: MEMERIKSA MANIFEST...", "GANTON OTA: CHECKING MANIFEST...");
+        otaText = L("MEMERIKSA...", "CHECKING...");
         otaTone = ui::BadgeTone::Blue;
     } else if (gameUpd) {
         switch (gameUpd->state) {
             case UpdateItemState::UpdateAvailable:
-                otaText = L("GANTON OTA: PEMBARUAN v",
-                            "GANTON OTA: UPDATE v") + stripV(gameUpd->remoteVersion) + L(" TERSEDIA", " AVAILABLE");
+                otaText = L("PEMBARUAN v", "UPDATE v") + stripV(gameUpd->remoteVersion);
                 otaTone = ui::BadgeTone::SolidEmerald;
                 otaIcon = Icon::Update;
                 break;
             case UpdateItemState::UpToDate:
-                otaText = L("GANTON OTA: VERSI TERBARU", "GANTON OTA: UP TO DATE");
+                otaText = L("VERSI TERBARU", "UP TO DATE");
                 otaTone = ui::BadgeTone::Emerald;
                 otaIcon = Icon::Check;
                 break;
             case UpdateItemState::NotInstalled:
-                otaText = L("GANTON OTA: SIAP DIUNDUH (v",
-                            "GANTON OTA: READY TO DOWNLOAD (v") + stripV(gameUpd->remoteVersion) + ")";
+                otaText = L("UNDUH v", "DOWNLOAD v") + stripV(gameUpd->remoteVersion);
                 otaTone = ui::BadgeTone::Amber;
                 otaIcon = Icon::Download;
                 break;
             case UpdateItemState::NoRelease:
             case UpdateItemState::RestartRequired:
-                otaText = L("GANTON OTA: SEGERA HADIR", "GANTON OTA: COMING SOON");
+                otaText = L("SEGERA HADIR", "COMING SOON");
                 otaTone = ui::BadgeTone::Neutral;
                 otaIcon = Icon::Info;
                 break;
         }
     } else if (st.status == GameStatus::Ready) {
-        otaText = L("GANTON OTA: TERPASANG LOKAL", "GANTON OTA: INSTALLED LOCALLY");
+        otaText = L("TERPASANG LOKAL", "INSTALLED LOCALLY");
         otaTone = ui::BadgeTone::Emerald;
         otaIcon = Icon::Check;
     }
-    otaPillRect_ = ui::drawBadgePill(r, Renderer::W * 0.5f, 374.f, otaText, otaTone,
-                                     ctx.settings.theme, 12, false, &ctx.icons, otaIcon,
-                                     HAlign::Center);
+    struct Stat { const char* head; std::string val; float w; };
+    std::vector<Stat> stats = {
+        {L("TERAKHIR DIMAINKAN", "LAST PLAYED"), lastPlayedLabel(st), 0.f},
+        {L("WAKTU MAIN", "PLAYTIME"), playtimeShort(st), 0.f},
+        {"FIRMWARE", "HOS " + ctx.status.hosVersion, 0.f},
+    };
+    const char* const otaHead = d.otaManaged ? "GANTON OTA" : L("PEMBARUAN", "UPDATES");
+    const float otaW = std::max((float)r.textWidth(otaHead, 11, true), ui::measureBadgePill(r, otaText, 12, false, true));
+    float statsW = otaW;
+    for (Stat& c : stats) {
+        c.w = (float)std::max(r.textWidth(c.head, 11, true), r.textWidth(c.val, 16, true));
+        statsW += c.w;
+    }
+    float sx = playBtnRect_.x + playBtnRect_.w + 26.f;
+    const float room = artBtnRect_.x - 24.f - sx;
+    while (stats.size() > 1 && statsW + 14.f * stats.size() > room) { // large text: least important last
+        statsW -= stats.back().w;
+        stats.pop_back();
+    }
+    const float statGap = std::max(10.f, std::min(30.f, (room - statsW) / (float)stats.size()));
+    for (const Stat& c : stats) {
+        r.text(c.head, sx, 316.f, 11, kDim, true);
+        r.text(c.val, sx, 339.f, 16, kWhite, true);
+        sx += c.w + statGap;
+    }
+    r.text(otaHead, sx, 316.f, 11, kDim, true);
+    ui::drawBadgePill(r, sx, 339.f, otaText, otaTone, ctx.settings.theme, 12, false, &ctx.icons, otaIcon);
+    otaPillRect_ = {sx - 4.f, 306.f, otaW + 8.f, 48.f};
 
     // 4. Optional Non-Blocking Amber Warning Banner
-    float curY = 398.f;
+    float curY = 372.f;
     std::string warnMsg;
     warningVisibleLastDraw_ = shouldShowWarning(ctx, warnMsg);
     warnCheckRect_ = {0, 0, 0, 0};
@@ -504,7 +571,7 @@ void GameDetailScreen::draw(Renderer& r, const DashCtx& ctx) {
                               "OK", focusZone_ == 1 && focusCol_ == 1, warnOkRect_);
         curY += 54.f;
     } else {
-        curY += 8.f;
+        curY += 6.f;
     }
 
     // 5. Sub-Tabs ([L] Aktivitas • Galeri • Pembaruan • Info Game [R])
@@ -517,135 +584,137 @@ void GameDetailScreen::draw(Renderer& r, const DashCtx& ctx) {
     // 6. Sub-Tab Content Area (strictly clipped above FooterBar!)
     tabActionBtnRect_ = {0, 0, 0, 0};
     const SDL_FRect bodyArea{ui::kPadX, curY, ui::kRightX - ui::kPadX, ui::kFooterY - 6.f - curY};
-    ui::ScopedClip clip(r, bodyArea);
+    { // the clip must end before the header and footer are drawn
+        ui::ScopedClip clip(r, {bodyArea.x - 12.f, bodyArea.y, bodyArea.w + 24.f, bodyArea.h});
 
-    if (subTab_ == 0) {
-        // Aktivitas: "Sesi Terakhir" list parsed from carlnx.log / carlnx.prev.log
-        r.text(L("Sesi Terakhir", "Last Session"), bodyArea.x, bodyArea.y + 14.f, 16, kWhite, true);
-        const float listTop = bodyArea.y + 32.f;
-        const float listH = std::max(40.f, bodyArea.h - 32.f);
-        ui::ScopedClip listClip(r, {bodyArea.x - 4.f, listTop, bodyArea.w + 8.f, listH});
+        if (subTab_ == 0) {
+            // Aktivitas: "Sesi Terakhir" list parsed from carlnx.log / carlnx.prev.log
+            r.text(L("Sesi Terakhir", "Last Session"), bodyArea.x, bodyArea.y + 14.f, 16, kWhite, true);
+            const float listTop = bodyArea.y + 32.f;
+            const float listH = std::max(40.f, bodyArea.h - 32.f);
+            ui::ScopedClip listClip(r, {bodyArea.x - 12.f, listTop - 8.f, bodyArea.w + 24.f, listH + 8.f});
 
-        if (sessions_.empty()) {
-            maxScrollPx_ = 0.f;
-            SDL_FRect emptyRc{bodyArea.x, listTop + 2.f, bodyArea.w, 64.f};
-            ui::drawGlassCard(r, ctx, emptyRc, 11.f, focusZone_ == 2);
-            r.text(L("Belum ada rekaman sesi log di kartu SD untuk game ini.",
-                     "No session log on the SD card for this game yet."),
-                   emptyRc.x + 20.f, emptyRc.y + 23.f, 14, kWhite, true);
-            r.textFit(d.logFile.empty() ? L("Log diagnostik tidak digunakan untuk slot ini.",
-                                            "This slot does not use a diagnostic log.")
-                                        : (L("Path log: ", "Log path: ") + d.logFile),
-                      emptyRc.x + 20.f, emptyRc.y + 45.f, 13, kMuted, emptyRc.w - 40.f);
-        } else {
-            const float cardH = 62.f;
-            const float gap = 10.f;
-            float totalH = sessions_.size() * (cardH + gap) - gap;
-            maxScrollPx_ = std::max(0.f, totalH - listH + 4.f);
-            scrollPx_ = std::max(0.f, std::min(scrollPx_, maxScrollPx_));
+            if (sessions_.empty()) {
+                maxScrollPx_ = 0.f;
+                SDL_FRect emptyRc{bodyArea.x, listTop + 2.f, bodyArea.w, 64.f};
+                ui::drawGlassCard(r, ctx, emptyRc, 11.f, focusZone_ == 2);
+                r.text(L("Belum ada rekaman sesi log di kartu SD untuk game ini.",
+                         "No session log on the SD card for this game yet."),
+                       emptyRc.x + 20.f, emptyRc.y + 23.f, 14, kWhite, true);
+                r.textFit(d.logFile.empty() ? L("Log diagnostik tidak digunakan untuk slot ini.",
+                                                "This slot does not use a diagnostic log.")
+                                            : (L("Path log: ", "Log path: ") + d.logFile),
+                          emptyRc.x + 20.f, emptyRc.y + 45.f, 13, kMuted, emptyRc.w - 40.f);
+            } else {
+                const float cardH = 62.f;
+                const float gap = 10.f;
+                float totalH = sessions_.size() * (cardH + gap) - gap;
+                maxScrollPx_ = std::max(0.f, totalH - listH + 4.f);
+                scrollPx_ = std::max(0.f, std::min(scrollPx_, maxScrollPx_));
 
-            float y = listTop - scrollPx_;
-            for (size_t i = 0; i < sessions_.size(); ++i) {
-                const SessionLogCard& sc = sessions_[i];
-                SDL_FRect rc{bodyArea.x, y, bodyArea.w, cardH};
-                ui::drawGlassCard(r, ctx, rc, 10.f, focusZone_ == 2 && i == 0);
+                float y = listTop - scrollPx_;
+                for (size_t i = 0; i < sessions_.size(); ++i) {
+                    const SessionLogCard& sc = sessions_[i];
+                    SDL_FRect rc{bodyArea.x, y, bodyArea.w, cardH};
+                    ui::drawGlassCard(r, ctx, rc, 10.f, focusZone_ == 2 && i == 0);
 
-                Color barCol = (sc.tone == ui::BadgeTone::Red)
-                                   ? kRed
-                                   : (sc.tone == ui::BadgeTone::Amber ? kAmber : pal.accent);
-                r.fillRoundRect({rc.x + 2.f, rc.y + 8.f, 4.f, rc.h - 16.f}, 2.f, barCol);
+                    Color barCol = (sc.tone == ui::BadgeTone::Red)
+                                       ? kRed
+                                       : (sc.tone == ui::BadgeTone::Amber ? kAmber : pal.accent);
+                    r.fillRoundRect({rc.x + 2.f, rc.y + 8.f, 4.f, rc.h - 16.f}, 2.f, barCol);
 
-                r.textFit(sc.headline, rc.x + 18.f, rc.y + 21.f, 15, kWhite, rc.w - 36.f, true);
-                r.textFit(sc.subline, rc.x + 18.f, rc.y + 44.f, 13, kMuted, rc.w - 36.f, false);
-                y += cardH + gap;
+                    r.textFit(sc.headline, rc.x + 18.f, rc.y + 21.f, 15, kWhite, rc.w - 36.f, true);
+                    r.textFit(sc.subline, rc.x + 18.f, rc.y + 44.f, 13, kMuted, rc.w - 36.f, false);
+                    y += cardH + gap;
+                }
             }
+        } else if (subTab_ == 1) {
+            // Galeri quick panel
+            maxScrollPx_ = 0.f;
+            SDL_FRect card{bodyArea.x, bodyArea.y + 6.f, bodyArea.w, std::min(126.f, bodyArea.h - 8.f)};
+            ui::drawGlassCard(r, ctx, card, 12.f);
+            char gbuf[128];
+            std::snprintf(gbuf, sizeof(gbuf), L("Galeri Kamera & Screenshot (%d Foto Terdeteksi)",
+                                                "Camera & Screenshot Gallery (%d Photos Found)"),
+                          galleryPhotoCount_);
+            r.text(gbuf, card.x + 22.f, card.y + 32.f, 16, kWhite, true);
+            r.text(GalleryViewer::kGalleryDir, card.x + 22.f, card.y + 58.f, 13, kMuted);
+
+            tabActionBtnRect_ = {card.x + card.w - 228.f, card.y + card.h * 0.5f - 21.f, 206.f, 42.f};
+            ui::drawPrimaryButton(r, ctx, tabActionBtnRect_, L("Buka Galeri Foto", "Open Photo Gallery"), focusZone_ == 2,
+                                  Icon::Camera);
+        } else if (subTab_ == 2) {
+            // Pembaruan quick panel
+            maxScrollPx_ = 0.f;
+            SDL_FRect card{bodyArea.x, bodyArea.y + 6.f, bodyArea.w, std::min(132.f, bodyArea.h - 8.f)};
+            ui::drawGlassCard(r, ctx, card, 12.f);
+            std::string head = d.title + "  \xE2\x80\xA2  " +
+                               (gameUpd && !gameUpd->remoteVersion.empty()
+                                    ? (L("Rilis Terbaru: v", "Latest release: v") + stripV(gameUpd->remoteVersion))
+                                    : L("Saluran OTA GitHub Releases", "GitHub Releases OTA channel"));
+            r.textFit(head, card.x + 22.f, card.y + 30.f, 16, kWhite, card.w - 280.f, true);
+            std::string notes = !d.otaManaged
+                                    ? std::string(L("Judul ini dipasang manual dan tidak dibagikan lewat Ganton OTA.",
+                                                    "This title is installed manually and is not distributed through Ganton OTA."))
+                                : (gameUpd && !gameUpd->changelog.empty())
+                                    ? gameUpd->changelog
+                                    : L("Strictly BYOA: hanya memperbarui biner .nro & simbol resmi dengan verifikasi SHA-256.",
+                                        "Strictly BYOA: only updates official .nro binaries & symbols, verified with SHA-256.");
+            r.textFit(notes, card.x + 22.f, card.y + 58.f, 13, kMuted, card.w - 280.f);
+
+            if (d.otaManaged) {
+                tabActionBtnRect_ = {card.x + card.w - 252.f, card.y + card.h * 0.5f - 21.f, 230.f, 42.f};
+                ui::drawPrimaryButton(r, ctx, tabActionBtnRect_, L("Pembaruan Otomatis",
+                                                                   "Automatic Updates"), focusZone_ == 2,
+                                      Icon::Update);
+            }
+        } else {
+            // Info Game & BYOA checklist summary
+            maxScrollPx_ = 0.f;
+            SDL_FRect card{bodyArea.x, bodyArea.y + 6.f, bodyArea.w, std::min(134.f, bodyArea.h - 8.f)};
+            ui::drawGlassCard(r, ctx, card, 12.f);
+
+            LaunchMode lm = (ctx.games.hasModMode((size_t)gameIdx_) && ctx.settings.carlnxModded)
+                                ? LaunchMode::Modded
+                                : LaunchMode::Vanilla;
+            std::string targetNro = ctx.games.launchTarget((size_t)gameIdx_, lm);
+            if (targetNro.empty()) targetNro = L("belum ditentukan", "not defined yet");
+            r.textFit(L("Target Peluncuran: ", "Launch target: ") + targetNro, card.x + 22.f, card.y + 28.f, 14, kWhite,
+                      card.w - 230.f, true);
+
+            float bx = card.x + 22.f;
+            float by = card.y + 62.f;
+            for (const DirCheck& dc : st.dirs) {
+                std::string lbl = dc.name + (dc.ok ? " OK" : L(" HILANG", " MISSING"));
+                SDL_FRect pill = ui::drawBadgePill(r, bx, by, lbl,
+                                                   dc.ok ? ui::BadgeTone::Emerald
+                                                         : (dc.informational ? ui::BadgeTone::Amber
+                                                                             : ui::BadgeTone::Red),
+                                                   ctx.settings.theme, 11);
+                bx += pill.w + 8.f;
+                if (bx > card.x + card.w - 260.f) break;
+            }
+
+            tabActionBtnRect_ = {card.x + card.w - 208.f, card.y + card.h * 0.5f - 20.f, 186.f, 40.f};
+            ui::drawSecondaryButton(r, ctx, tabActionBtnRect_, L("Pindai BYOA", "Scan BYOA"), focusZone_ == 2,
+                                    Icon::Folder);
         }
-    } else if (subTab_ == 1) {
-        // Galeri quick panel
-        maxScrollPx_ = 0.f;
-        SDL_FRect card{bodyArea.x, bodyArea.y + 6.f, bodyArea.w, std::min(126.f, bodyArea.h - 8.f)};
-        ui::drawGlassCard(r, ctx, card, 12.f);
-        char gbuf[128];
-        std::snprintf(gbuf, sizeof(gbuf), L("Galeri Kamera & Screenshot (%d Foto Terdeteksi)",
-                                            "Camera & Screenshot Gallery (%d Photos Found)"),
-                      galleryPhotoCount_);
-        r.text(gbuf, card.x + 22.f, card.y + 32.f, 16, kWhite, true);
-        r.text(GalleryViewer::kGalleryDir, card.x + 22.f, card.y + 58.f, 13, kMuted);
-
-        tabActionBtnRect_ = {card.x + card.w - 228.f, card.y + card.h * 0.5f - 21.f, 206.f, 42.f};
-        ui::drawPrimaryButton(r, ctx, tabActionBtnRect_, L("Buka Galeri Foto", "Open Photo Gallery"), focusZone_ == 2,
-                              Icon::Camera);
-    } else if (subTab_ == 2) {
-        // Pembaruan quick panel
-        maxScrollPx_ = 0.f;
-        SDL_FRect card{bodyArea.x, bodyArea.y + 6.f, bodyArea.w, std::min(132.f, bodyArea.h - 8.f)};
-        ui::drawGlassCard(r, ctx, card, 12.f);
-        std::string head = d.title + "  \xE2\x80\xA2  " +
-                           (gameUpd && !gameUpd->remoteVersion.empty()
-                                ? (L("Rilis Terbaru: v", "Latest release: v") + stripV(gameUpd->remoteVersion))
-                                : L("Saluran OTA GitHub Releases", "GitHub Releases OTA channel"));
-        r.textFit(head, card.x + 22.f, card.y + 30.f, 16, kWhite, card.w - 280.f, true);
-        std::string notes = !d.otaManaged
-                                ? std::string(L("Judul ini dipasang manual dan tidak dibagikan lewat Ganton OTA.",
-                                                "This title is installed manually and is not distributed through Ganton OTA."))
-                            : (gameUpd && !gameUpd->changelog.empty())
-                                ? gameUpd->changelog
-                                : L("Strictly BYOA: hanya memperbarui biner .nro & simbol resmi dengan verifikasi SHA-256.",
-                                    "Strictly BYOA: only updates official .nro binaries & symbols, verified with SHA-256.");
-        r.textFit(notes, card.x + 22.f, card.y + 58.f, 13, kMuted, card.w - 280.f);
-
-        if (d.otaManaged) {
-            tabActionBtnRect_ = {card.x + card.w - 252.f, card.y + card.h * 0.5f - 21.f, 230.f, 42.f};
-            ui::drawPrimaryButton(r, ctx, tabActionBtnRect_, L("Pembaruan Otomatis",
-                                                               "Automatic Updates"), focusZone_ == 2,
-                                  Icon::Update);
-        }
-    } else {
-        // Info Game & BYOA checklist summary
-        maxScrollPx_ = 0.f;
-        SDL_FRect card{bodyArea.x, bodyArea.y + 6.f, bodyArea.w, std::min(134.f, bodyArea.h - 8.f)};
-        ui::drawGlassCard(r, ctx, card, 12.f);
-
-        LaunchMode lm = (ctx.games.hasModMode((size_t)gameIdx_) && ctx.settings.carlnxModded)
-                            ? LaunchMode::Modded
-                            : LaunchMode::Vanilla;
-        std::string targetNro = ctx.games.launchTarget((size_t)gameIdx_, lm);
-        if (targetNro.empty()) targetNro = L("belum ditentukan", "not defined yet");
-        r.textFit(L("Target Peluncuran: ", "Launch target: ") + targetNro, card.x + 22.f, card.y + 28.f, 14, kWhite,
-                  card.w - 230.f, true);
-
-        float bx = card.x + 22.f;
-        float by = card.y + 62.f;
-        for (const DirCheck& dc : st.dirs) {
-            std::string lbl = dc.name + (dc.ok ? " OK" : L(" HILANG", " MISSING"));
-            SDL_FRect pill = ui::drawBadgePill(r, bx, by, lbl,
-                                               dc.ok ? ui::BadgeTone::Emerald
-                                                     : (dc.informational ? ui::BadgeTone::Amber
-                                                                         : ui::BadgeTone::Red),
-                                               ctx.settings.theme, 11);
-            bx += pill.w + 8.f;
-            if (bx > card.x + card.w - 260.f) break;
-        }
-
-        tabActionBtnRect_ = {card.x + card.w - 208.f, card.y + card.h * 0.5f - 20.f, 186.f, 40.f};
-        ui::drawSecondaryButton(r, ctx, tabActionBtnRect_, L("Pindai BYOA", "Scan BYOA"), focusZone_ == 2,
-                                Icon::Folder);
     }
 
-    // 7. Chrome (TopBar + FooterBar rendered after clip closes so they are 100% crisp!)
+    // 7. Header & footer
     topBar_.isHomeTabs = false;
     topBar_.breadcrumbs = {L("Beranda", "Home"), d.title};
     ui::drawTopBar(r, ctx, topBar_);
 
     footerItems_.clear();
-    if (st.status == GameStatus::NroMissing && d.otaManaged) {
-        footerItems_.push_back({Btn::A, L("Cek Pembaruan", "Check Updates"), (int)DetailCmd::OpenUpdater});
-    } else if (st.status == GameStatus::ComingSoon || st.status == GameStatus::NroMissing) {
-        footerItems_.push_back({Btn::A, L("Pilih", "Select"), (int)DetailCmd::LaunchGame});
-    } else {
-        footerItems_.push_back({Btn::A, L("Main / Pilih", "Play / Select"), (int)DetailCmd::LaunchGame});
-    }
+    const char* aLabel = "";
+    const DetailCmd aCmd = focusedCommand(aLabel);
+    if (aLabel[0]) footerItems_.push_back({Btn::A, aLabel, kFooterActivate});
     footerItems_.push_back({Btn::B, L("Kembali", "Back"), (int)DetailCmd::BackToHome});
+    footerItems_.push_back({Btn::L, L("Ganti Tab", "Switch Tab"), kFooterNextTab, {}, Btn::R});
+    if (aCmd != DetailCmd::LaunchGame && (st.status == GameStatus::Ready || st.status == GameStatus::AssetsMissing)) {
+        footerItems_.push_back({Btn::X, L("Main", "Play"), (int)DetailCmd::LaunchGame});
+    }
     footerItems_.push_back({Btn::Y, L("Cek Perangkat", "Device Check"), (int)DetailCmd::OpenDeviceCheck});
     footerItems_.push_back({Btn::Plus, L("Pengaturan", "Settings"), (int)DetailCmd::OpenSettings});
     ui::drawFooterBar(r, ctx, footerItems_, ui::FooterVariant::Default);

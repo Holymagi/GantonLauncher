@@ -2,13 +2,19 @@
 #include "media/image_file.hpp"
 
 #include "util/fs.hpp"
+#include "util/log.hpp"
 
 #include <SDL2/SDL_image.h>
 
 #include <algorithm>
 #include <cmath>
+#include <csetjmp>
 #include <cstdio>
 #include <cstring>
+#include <new>
+
+#include <jpeglib.h>
+#include <jerror.h>
 
 namespace img {
 
@@ -19,12 +25,12 @@ uint32_t be32(const uint8_t* p) { return be16(p) << 16 | be16(p + 2); }
 uint32_t le16(const uint8_t* p) { return (uint32_t)p[1] << 8 | p[0]; }
 uint32_t le24(const uint8_t* p) { return (uint32_t)p[2] << 16 | le16(p); }
 
-bool jpegSize(FILE* f, uint32_t& w, uint32_t& h) {
+bool jpegSize(SDL_RWops* f, uint32_t& w, uint32_t& h) {
     long pos = 2;
     for (int i = 0; i < 1024; ++i) {
         uint8_t b[9];
-        if (fseek(f, pos, SEEK_SET) != 0) return false;
-        const size_t n = fread(b, 1, sizeof(b), f);
+        if (SDL_RWseek(f, pos, RW_SEEK_SET) < 0) return false;
+        const size_t n = SDL_RWread(f, b, 1, sizeof(b));
         if (n < 4 || b[0] != 0xFF) return false;
         const uint8_t m = b[1];
         if (m == 0xFF) { ++pos; continue; }                                   // fill byte
@@ -43,9 +49,9 @@ bool jpegSize(FILE* f, uint32_t& w, uint32_t& h) {
     return false;
 }
 
-bool headerSize(FILE* f, uint32_t& w, uint32_t& h) {
+bool headerSize(SDL_RWops* f, uint32_t& w, uint32_t& h) {
     uint8_t b[30] = {};
-    const size_t n = fread(b, 1, sizeof(b), f);
+    const size_t n = SDL_RWread(f, b, 1, sizeof(b));
     if (n >= 24 && std::memcmp(b, "\x89PNG\r\n\x1a\n", 8) == 0 && std::memcmp(b + 12, "IHDR", 4) == 0) {
         w = be32(b + 16);
         h = be32(b + 20);
@@ -73,16 +79,9 @@ bool headerSize(FILE* f, uint32_t& w, uint32_t& h) {
     return false;
 }
 
-} // namespace
-
-Check probe(const std::string& path, int& w, int& h) {
-    w = h = 0;
-    FILE* f = fopen(path.c_str(), "rb");
-    if (!f) return Check::Unreadable;
+Check probeStream(SDL_RWops* f, int& w, int& h) {
     uint32_t uw = 0, uh = 0;
-    const bool ok = headerSize(f, uw, uh);
-    fclose(f);
-    if (!ok || uw == 0 || uh == 0) return Check::Unreadable;
+    if (!headerSize(f, uw, uh) || uw == 0 || uh == 0) return Check::Unreadable;
     if (uw > (uint32_t)kMaxSide || uh > (uint32_t)kMaxSide || (int64_t)uw * uh > kMaxPixels) {
         return Check::TooLarge;
     }
@@ -91,14 +90,103 @@ Check probe(const std::string& path, int& w, int& h) {
     return Check::Ok;
 }
 
-SDL_Surface* loadRgba(const std::string& path) {
+// Closes `f`. The header is checked first, so oversized pictures are never decoded.
+SDL_Surface* decodeStream(SDL_RWops* f) {
+    if (!f) return nullptr;
     int w = 0, h = 0;
-    if (probe(path, w, h) != Check::Ok) return nullptr;
-    SDL_Surface* raw = IMG_Load(path.c_str());
+    if (probeStream(f, w, h) != Check::Ok || SDL_RWseek(f, 0, RW_SEEK_SET) != 0) {
+        SDL_RWclose(f);
+        return nullptr;
+    }
+    SDL_Surface* raw = IMG_Load_RW(f, 1);
     if (!raw) return nullptr;
     SDL_Surface* src = SDL_ConvertSurfaceFormat(raw, SDL_PIXELFORMAT_RGBA32, 0);
     SDL_FreeSurface(raw);
     return src;
+}
+
+// Centre-crops `src` (consumed) to the w:h shape and scales it.
+SDL_Surface* cropTo(SDL_Surface* src, int w, int h, bool keepSmall) {
+    if (!src) return nullptr;
+    const double want = (double)w / h;
+    SDL_Rect crop{0, 0, src->w, src->h};
+    if ((double)src->w / src->h > want) {
+        crop.w = std::max(1, (int)std::lround(src->h * want));
+        crop.x = (src->w - crop.w) / 2;
+    } else {
+        crop.h = std::max(1, std::min(src->h, (int)std::lround(src->w / want)));
+        crop.y = (src->h - crop.h) / 2;
+    }
+    if (keepSmall && crop.w < w) {
+        w = crop.w;
+        h = crop.h;
+    }
+    return downscale(src, crop, w, h);
+}
+
+// JPEG writing talks to libjpeg directly. IMG_SaveJPG in the devkitPro package was built for an older
+// libjpeg: its jpeg_compress_struct is 520 bytes where the library wants 528, so the library reports an
+// error on every call, and SDL_image then longjmps through a jmp_buf it never filled in.
+struct JpegJob {
+    jpeg_compress_struct info;
+    jpeg_error_mgr err;
+    jpeg_destination_mgr dest;
+    jmp_buf escape;
+    char message[JMSG_LENGTH_MAX];
+};
+
+[[noreturn]] void jpegFail(j_common_ptr info) {
+    JpegJob* job = (JpegJob*)info->client_data;
+    info->err->format_message(info, job->message);
+    longjmp(job->escape, 1);
+}
+
+// Everything lives in `job`, so nothing here needs unwinding when libjpeg bails out.
+bool runJpeg(JpegJob& job, const SDL_Surface& s, int quality) {
+    job.info.err = jpeg_std_error(&job.err);
+    job.info.client_data = &job;      // jpeg_create_compress keeps err and client_data
+    job.err.error_exit = jpegFail;
+    job.err.output_message = [](j_common_ptr) {};
+    job.dest.init_destination = [](j_compress_ptr) {};
+    job.dest.term_destination = [](j_compress_ptr) {};
+    job.dest.empty_output_buffer = [](j_compress_ptr c) -> boolean { // the buffer has a fixed size
+        jpegFail((j_common_ptr)c);
+    };
+    if (setjmp(job.escape) != 0) {
+        jpeg_destroy_compress(&job.info);
+        return false;
+    }
+    jpeg_create_compress(&job.info);
+    job.info.dest = &job.dest;
+    job.info.image_width = (JDIMENSION)s.w;
+    job.info.image_height = (JDIMENSION)s.h;
+    job.info.input_components = 4;
+    job.info.in_color_space = JCS_EXT_RGBX;
+    jpeg_set_defaults(&job.info);
+    jpeg_set_quality(&job.info, quality, TRUE);
+    jpeg_start_compress(&job.info, TRUE);
+    while (job.info.next_scanline < job.info.image_height) {
+        JSAMPROW row = (JSAMPROW)s.pixels + (size_t)job.info.next_scanline * s.pitch;
+        jpeg_write_scanlines(&job.info, &row, 1);
+    }
+    jpeg_finish_compress(&job.info);
+    jpeg_destroy_compress(&job.info);
+    return true;
+}
+
+} // namespace
+
+Check probe(const std::string& path, int& w, int& h) {
+    w = h = 0;
+    SDL_RWops* f = SDL_RWFromFile(path.c_str(), "rb");
+    if (!f) return Check::Unreadable;
+    const Check c = probeStream(f, w, h);
+    SDL_RWclose(f);
+    return c;
+}
+
+SDL_Surface* loadRgba(const std::string& path) {
+    return decodeStream(SDL_RWFromFile(path.c_str(), "rb"));
 }
 
 SDL_Surface* downscale(SDL_Surface* src, SDL_Rect crop, int w, int h) {
@@ -129,22 +217,12 @@ SDL_Surface* downscale(SDL_Surface* src, SDL_Rect crop, int w, int h) {
 }
 
 SDL_Surface* loadCropped(const std::string& path, int w, int h, bool keepSmall) {
-    SDL_Surface* src = loadRgba(path);
-    if (!src) return nullptr;
-    const double want = (double)w / h;
-    SDL_Rect crop{0, 0, src->w, src->h};
-    if ((double)src->w / src->h > want) {
-        crop.w = std::max(1, (int)std::lround(src->h * want));
-        crop.x = (src->w - crop.w) / 2;
-    } else {
-        crop.h = std::max(1, std::min(src->h, (int)std::lround(src->w / want)));
-        crop.y = (src->h - crop.h) / 2;
-    }
-    if (keepSmall && crop.w < w) {
-        w = crop.w;
-        h = crop.h;
-    }
-    return downscale(src, crop, w, h);
+    return cropTo(loadRgba(path), w, h, keepSmall);
+}
+
+SDL_Surface* loadCroppedMem(const std::string& bytes, int w, int h) {
+    if (bytes.empty()) return nullptr;
+    return cropTo(decodeStream(SDL_RWFromConstMem(bytes.data(), (int)bytes.size())), w, h, false);
 }
 
 void roundCorners(SDL_Surface* s, float radius) {
@@ -164,8 +242,8 @@ void roundCorners(SDL_Surface* s, float radius) {
     }
 }
 
-bool saveJpeg(SDL_Surface* s, const std::string& path, int quality) {
-    if (!s) return false;
+Encode encodeJpeg(SDL_Surface* s, JpegData& out, int quality) {
+    if (!s || !s->pixels || s->format->format != SDL_PIXELFORMAT_RGBA32) return Encode::Failed;
     static constexpr int kBg[3] = {13, 20, 24};
     for (int y = 0; y < s->h; ++y) {
         uint8_t* p = (uint8_t*)s->pixels + y * s->pitch;
@@ -176,16 +254,34 @@ bool saveJpeg(SDL_Surface* s, const std::string& path, int quality) {
             p[3] = 255;
         }
     }
-    // Encode in memory first so a full SD card is caught by atomicWrite's checks.
-    std::string out((size_t)s->w * s->h * 3 + 65536, '\0');
-    SDL_RWops* rw = SDL_RWFromMem(&out[0], (int)out.size());
-    if (!rw) return false;
-    const bool ok = IMG_SaveJPG_RW(s, rw, 0, quality) == 0;
-    const Sint64 len = SDL_RWtell(rw);
-    SDL_RWclose(rw);
-    if (!ok || len <= 0 || (size_t)len > out.size()) return false;
-    out.resize((size_t)len);
-    return fsx::atomicWrite(path, out);
+
+    const size_t cap = (size_t)s->w * s->h * 3 + 65536;
+    std::unique_ptr<JpegJob> job(new (std::nothrow) JpegJob());
+    out.bytes.reset((uint8_t*)std::malloc(cap));
+    if (!job || !out.bytes) {
+        out.bytes.reset();
+        applog::line("jpeg: no memory for %dx%d", s->w, s->h);
+        return Encode::NoMemory;
+    }
+    job->dest.next_output_byte = out.bytes.get();
+    job->dest.free_in_buffer = cap;
+    if (!runJpeg(*job, *s, quality)) {
+        applog::line("jpeg: encoder failed: %s", job->message);
+        out.bytes.reset();
+        return Encode::Failed;
+    }
+    out.size = cap - job->dest.free_in_buffer;
+    return Encode::Ok;
+}
+
+bool saveJpeg(SDL_Surface* s, const std::string& path, int quality) {
+    JpegData jpg;
+    if (encodeJpeg(s, jpg, quality) != Encode::Ok) return false;
+    const std::string tmp = path + ".tmp";
+    if (!fsx::writeFile(tmp, jpg.bytes.get(), jpg.size)) return false;
+    if (fsx::safeRename(tmp, path)) return true;
+    remove(tmp.c_str());
+    return false;
 }
 
 } // namespace img

@@ -6,15 +6,17 @@
 
 #include <curl/curl.h>
 
-#include <cctype>
 #include <cstring>
 
 namespace http {
 
 namespace {
 
+constexpr int kMaxRedirects = 4;
+
 struct Sink {
     const Request* req = nullptr;
+    CURL* curl = nullptr;
     size_t total = 0;
     bool tooLarge = false;
     bool ioError = false;
@@ -23,6 +25,9 @@ struct Sink {
 size_t onBody(char* data, size_t size, size_t nmemb, void* user) {
     Sink* k = static_cast<Sink*>(user);
     const size_t n = size * nmemb;
+    long status = 0;
+    curl_easy_getinfo(k->curl, CURLINFO_RESPONSE_CODE, &status);
+    if (status >= 300 && status < 400) return n; // a redirect's own page is not the picture
     if (n > k->req->maxBytes - k->total) {
         k->tooLarge = true;
         return 0;
@@ -45,55 +50,9 @@ int onProgress(void* user, curl_off_t total, curl_off_t now, curl_off_t, curl_of
     return 0;
 }
 
-} // namespace
-
-std::string escape(const std::string& s) {
-    static const char kHex[] = "0123456789ABCDEF";
-    std::string out;
-    out.reserve(s.size() * 3);
-    for (unsigned char c : s) {
-        if ((c < 0x80 && std::isalnum(c)) || c == '-' || c == '_' || c == '.' || c == '~') {
-            out += (char)c;
-        } else {
-            out += '%';
-            out += kHex[c >> 4];
-            out += kHex[c & 15];
-        }
-    }
-    return out;
-}
-
-bool isHttpsWithin(const std::string& url, const char* domain) {
-    static const char kScheme[] = "https://";
-    const size_t start = sizeof(kScheme) - 1;
-    if (url.size() > 1024 || url.compare(0, start, kScheme) != 0) return false;
-    for (unsigned char c : url) {
-        if (c <= 0x20 || c >= 0x7f || c == '@' || c == '\\') return false;
-    }
-    size_t end = url.find_first_of("/:?#", start);
-    if (end == std::string::npos || url[end] != '/') return false; // default port, explicit path
-    std::string host = url.substr(start, end - start);
-    for (char& c : host) c = (char)std::tolower((unsigned char)c);
-
-    const size_t n = std::strlen(domain);
-    if (host == domain) return true;
-    return host.size() > n + 1 && host.compare(host.size() - n, n, domain) == 0 &&
-           host[host.size() - n - 1] == '.';
-}
-
-Response get(const Request& req) {
+// One request without following redirects; `next` receives the redirect target, if any.
+Response getOnce(const Request& req, const std::string& url, std::string& next) {
     Response out;
-    if ((req.body == nullptr) == (req.file == nullptr)) {
-        out.fail = Fail::Write;
-        return out;
-    }
-    // Hard stop: the key may only travel to the SteamGridDB API itself.
-    if (!req.bearer.empty() &&
-        req.url.compare(0, std::strlen(kBearerPrefix), kBearerPrefix) != 0) {
-        out.fail = Fail::Blocked;
-        return out;
-    }
-
     // Some emulators cannot import a CA bundle; fall back to the console's own trust store.
     static std::atomic<bool> useBundle{true};
 
@@ -109,6 +68,7 @@ Response get(const Request& req) {
         }
         sink = Sink{};
         sink.req = &req;
+        sink.curl = c;
 
         curl_slist* headers = nullptr;
         if (!req.bearer.empty()) {
@@ -116,8 +76,9 @@ Response get(const Request& req) {
             headers = curl_slist_append(headers, "Accept: application/json");
             curl_easy_setopt(c, CURLOPT_HTTPHEADER, headers);
         }
-        curl_easy_setopt(c, CURLOPT_URL, req.url.c_str());
-        curl_easy_setopt(c, CURLOPT_USERAGENT, Updater::kUserAgent);
+        curl_easy_setopt(c, CURLOPT_URL, url.c_str());
+        curl_easy_setopt(c, CURLOPT_USERAGENT,
+                         req.userAgent ? req.userAgent : Updater::kUserAgent);
         curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
         curl_easy_setopt(c, CURLOPT_PROTOCOLS, (long)CURLPROTO_HTTPS);
         curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, 0L);
@@ -137,6 +98,12 @@ Response get(const Request& req) {
         res = curl_easy_perform(c);
         out.status = 0;
         curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &out.status);
+        curl_off_t retryAfter = 0;
+        curl_easy_getinfo(c, CURLINFO_RETRY_AFTER, &retryAfter);
+        out.retryAfterSec = (long)(retryAfter < 0 ? 0 : (retryAfter > 3600 ? 3600 : retryAfter));
+        char* target = nullptr;
+        next.clear();
+        if (curl_easy_getinfo(c, CURLINFO_REDIRECT_URL, &target) == CURLE_OK && target) next = target;
         curl_easy_cleanup(c);
         curl_slist_free_all(headers);
 
@@ -156,6 +123,34 @@ Response get(const Request& req) {
              res == CURLE_SSL_CONNECT_ERROR || res == CURLE_SSL_CERTPROBLEM ||
              res == CURLE_SSL_CIPHER || res == CURLE_SSL_ISSUER_ERROR) out.fail = Fail::Tls;
     else out.fail = Fail::Network;
+    return out;
+}
+
+} // namespace
+
+Response get(const Request& req) {
+    Response out;
+    if ((req.body == nullptr) == (req.file == nullptr)) {
+        out.fail = Fail::Write;
+        return out;
+    }
+    // Hard stop: the key may only travel to the SteamGridDB API itself, and never along a redirect.
+    if (!req.bearer.empty() &&
+        (req.redirectDomains ||
+         req.url.compare(0, std::strlen(kBearerPrefix), kBearerPrefix) != 0)) {
+        out.fail = Fail::Blocked;
+        return out;
+    }
+
+    std::string url = req.url;
+    for (int hop = 0; hop <= kMaxRedirects; ++hop) {
+        std::string next;
+        out = getOnce(req, url, next);
+        if (out.fail != Fail::None || !req.redirectDomains || next.empty()) return out;
+        url = safeRedirect(next, req.redirectDomains);
+        if (url.empty()) break;
+    }
+    out.fail = Fail::Blocked; // left the allowed domains, or went round in circles
     return out;
 }
 

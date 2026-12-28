@@ -8,14 +8,15 @@
 #include <deque>
 #include <mutex>
 #include <string>
-#include <thread>
 #include <vector>
+
+#include "util/worker_thread.hpp"
 
 enum class ArtKind { Cover = 0, Hero = 1 };
 
 enum class ArtErr {
     None, NoKey, BadKey, NotFound, RateLimited, Http, Offline, Dns, Timeout, Tls,
-    BadReply, TooLarge, BadImage, WriteFailed, Cancelled,
+    BadReply, TooLarge, BadImage, NoMemory, EncodeFailed, WriteFailed, Cancelled,
 };
 
 struct ArtGame {
@@ -110,19 +111,21 @@ private:
     };
 
     void post(Job job);
-    void ensureWorkerLocked();
+    bool ensureWorkerLocked();
+    void rejectJobLocked(ArtErr err);
     void workerMain();
     void runJob(const Job& job, ArtEvent& ev);
     ArtErr apiGet(const std::string& pathAndQuery, const std::string& key, std::string& body, int& httpCode);
     ArtErr download(const std::string& url, const std::string& dest, size_t maxBytes, long timeoutSec,
                     bool reportProgress, int& httpCode);
     ArtErr runApply(const Job& job, int& httpCode);
+    ArtErr installPicture(const std::string& src, ArtKind kind, const std::string& slotId);
     SDL_Surface* loadThumb(const ArtThumbRequest& req, bool& cancelled);
 
     bool networkReady_ = false;
     std::string key_;                // main thread only; jobs carry their own copy
 
-    std::thread worker_;
+    WorkerThread worker_;
     mutable std::mutex mutex_;
     std::condition_variable wake_;
     bool stop_ = false;              // guarded by mutex_, like everything below

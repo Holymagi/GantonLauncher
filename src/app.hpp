@@ -3,6 +3,7 @@
 #include "audio/audio_manager.hpp"
 #include "config/games.hpp"
 #include "config/settings.hpp"
+#include "media/album_art.hpp"
 #include "net/updater.hpp"
 #include "platform/switch_sys.hpp"
 #include "ui/components.hpp"
@@ -44,6 +45,8 @@ private:
     void reloadSlotArtwork(Renderer& r, int slot, ArtKind kind);
     // Hero banners: at most two full-size artwork textures stay in memory (shown + fading out).
     void updateHero(Renderer& r, float dt);
+    void updateMusic(Renderer& r, float dt);
+    void playUiSound(uint64_t down, uint64_t nav);
     SDL_Texture* heroTexture(Renderer& r, int slot);
 
     void navigateTo(ActiveScreen next);
@@ -73,6 +76,7 @@ private:
     Settings settings_;
     Updater updater_;
     AudioManager audio_;
+    AlbumArtService albumArt_;
     sys::Status sysStatus_;
     bool fullRam_ = false;
 
@@ -87,6 +91,7 @@ private:
     int heroCur_ = kHeroUtility;
     int heroWant_ = kHeroUtility;
     SDL_Texture* heroTex_ = nullptr;
+    bool logNextFrame_ = false;         // a picture was just replaced
     SDL_Texture* heroPrevTex_ = nullptr;
     float heroMix_ = 1.f;
     float heroSettle_ = 0.f;

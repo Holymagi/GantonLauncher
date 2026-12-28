@@ -2,6 +2,7 @@
 #pragma once
 #include "audio/audio_manager.hpp"
 #include "config/settings.hpp"
+#include "media/album_art.hpp"
 #include "ui/components.hpp"
 #include "ui/dashboard.hpp"
 
@@ -21,11 +22,13 @@ enum class MusicCmd {
 
 class MusicScreen {
 public:
+    void init(AlbumArtService* art) { art_ = art; }
     void open(SDL_Renderer* sdlRen, AudioManager& audio);
     void shutdown();
 
     const std::string& pendingToast() const { return toastMsg_; }
 
+    MusicCmd update();   // reports the outcome of a cover refresh
     MusicCmd handleButtons(uint64_t down, uint64_t nav, Settings& settings, AudioManager& audio);
     bool handleTouchDown(float x, float y, Settings& settings, AudioManager& audio);
     void handleTouchDrag(float dx, float dy, float curX, float curY, Settings& settings,
@@ -36,18 +39,45 @@ public:
     void draw(Renderer& r, const DashCtx& ctx);
 
 private:
-    MusicCmd emitToast(const std::string& msg, MusicCmd kind);
-    void ensureFocusVisible(int totalTracks);
-    void applyScrub(float x, Settings& settings, AudioManager& audio);
-    void loadOptionalCustomCover(SDL_Renderer* sdlRen, const std::string& scannedDir);
+    enum MenuItem { MenuSource = 0, MenuRescan, MenuRefreshArt, MenuRepeat, MenuAutoArt, MenuCount };
 
-    SDL_Texture* customAlbumTex_ = nullptr;
-    bool coverChecked_ = false;
+    int& focus() { return focus_[(int)view_]; }
+    float& scroll() { return scroll_[(int)view_]; }
+
+    MusicCmd emitToast(const std::string& msg, MusicCmd kind);
+    void showSource(MusicSource src, AudioManager& audio);
+    void ensureFocusVisible(int totalTracks);
+    void focusActive(const AudioManager& audio);
+    void applyScrub(float x, Settings& settings, AudioManager& audio);
+    bool userVolume(const AudioManager& audio) const;
+    int volume(const AudioManager& audio) const;
+    void setVolume(int pct, Settings& settings, AudioManager& audio);
+    MusicCmd playRow(int index, AudioManager& audio);
+    MusicCmd playPause(AudioManager& audio);
+    MusicCmd step(int dir, AudioManager& audio);
+    MusicCmd rescan(AudioManager& audio);
+    MusicCmd shuffleToast(AudioManager& audio);
+    MusicCmd repeatToast(AudioManager& audio);
+    MusicCmd activateMenu(int item, Settings& settings, AudioManager& audio);
+
+    void drawNowPlaying(Renderer& r, const DashCtx& ctx);
+    void drawQueue(Renderer& r, const DashCtx& ctx);
+    void drawMenu(Renderer& r, const DashCtx& ctx);
+    void drawPlaceholder(Renderer& r, const DashCtx& ctx, const SDL_FRect& rc) const;
+
+    AlbumArtService* art_ = nullptr;
+    SDL_Texture* defaultCover_ = nullptr;    // optional covers/music.png|jpg from the user
+    bool defaultChecked_ = false;
     std::string toastMsg_;
 
-    int trackFocus_ = 0;
-    float scrollPx_ = 0.f;
+    MusicSource view_ = MusicSource::Launcher;
+    bool opened_ = false;
+    int focus_[2] = {0, 0};
+    float scroll_[2] = {0.f, 0.f};
     float listViewH_ = 486.f;
+
+    bool menuOpen_ = false;
+    int menuFocus_ = 0;
 
     enum class ScrubMode { None = 0, Seek, Volume };
     ScrubMode scrub_ = ScrubMode::None;
@@ -68,9 +98,12 @@ private:
     SDL_FRect btnNextRect_{0, 0, 0, 0};
     SDL_FRect btnRepeatRect_{0, 0, 0, 0};
 
+    SDL_FRect tabRects_[2] = {};
     SDL_FRect hdrRepeatRect_{0, 0, 0, 0};
-    SDL_FRect hdrRescanRect_{0, 0, 0, 0};
+    SDL_FRect hdrMenuRect_{0, 0, 0, 0};
     SDL_FRect emptyRescanRect_{0, 0, 0, 0};
+    SDL_FRect menuCard_{0, 0, 0, 0};
+    SDL_FRect menuRects_[MenuCount] = {};
 
     struct QueueRowHit {
         int index = -1;

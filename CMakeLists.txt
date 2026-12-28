@@ -29,15 +29,17 @@ endif()
 
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(GL_DEPS REQUIRED IMPORTED_TARGET
-    SDL2_mixer flac SDL2_ttf SDL2_image sdl2 libcurl mbedcrypto jansson)
+    SDL2_mixer flac SDL2_ttf SDL2_image libjpeg sdl2 libcurl mbedcrypto jansson)
 
 set(GL_SOURCES
     src/main.cpp
     src/app.cpp
     src/audio/audio_manager.cpp
+    src/audio/pcm_stream.cpp
     src/config/games.cpp
     src/config/settings.cpp
     src/diag/device_report.cpp
+    src/media/album_art.cpp
     src/media/artwork_service.cpp
     src/media/gallery.cpp
     src/media/image_file.cpp
@@ -47,6 +49,7 @@ set(GL_SOURCES
     src/platform/switch_sys.cpp
     src/platform/nro_meta.cpp
     src/util/fs.cpp
+    src/util/log.cpp
     src/ui/renderer.cpp
     src/ui/theme.cpp
     src/ui/icons.cpp

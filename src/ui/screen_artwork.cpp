@@ -4,6 +4,7 @@
 #include "platform/switch_sys.hpp"
 #include "ui/i18n.hpp"
 #include "util/fs.hpp"
+#include "util/log.hpp"
 
 #include <switch.h>
 
@@ -91,6 +92,10 @@ std::string errorText(ArtErr e, int httpCode) {
                                            "The image is too large (4096 px per side at most)");
         case ArtErr::BadImage:    return L("File gambar rusak atau tidak didukung",
                                            "The image is damaged or not supported");
+        case ArtErr::NoMemory:    return L("Memori tidak cukup untuk memproses gambar",
+                                           "Not enough memory to process the image");
+        case ArtErr::EncodeFailed: return L("Gambar gagal diubah ke JPEG",
+                                            "Could not convert the image to JPEG");
         case ArtErr::WriteFailed: return L("Gagal menulis ke kartu SD", "Could not write to the SD card");
     }
     return {};
@@ -303,6 +308,7 @@ ArtworkCmd ArtworkScreen::update(float dt, SDL_Renderer* ren) {
 
         case ArtEvent::Type::Applied:
             applying_ = false;
+            applog::line("apply 8: result %d reached the screen", (int)ev.err);
             if (ev.err == ArtErr::None) {
                 closePreview();
                 return toast((kind_ == ArtKind::Cover ? L("Cover baru dipasang untuk ", "New cover applied to ")
@@ -434,6 +440,7 @@ ArtworkCmd ArtworkScreen::applyFocused() {
     if (applying_ || items_.empty()) return ArtworkCmd::None;
     applying_ = true;
     loadingMore_ = false; // the new job replaces a running listing
+    applog::line("apply 1: %s for %s requested", kind_ == ArtKind::Cover ? "cover" : "hero", slotId_.c_str());
     service_.apply(items_[(size_t)focus_], kind_, slotId_);
     return ArtworkCmd::None;
 }
