@@ -32,14 +32,23 @@ namespace art {
 // style: 0 = Grove Street sunset & palms, 1 = Wangan neon sunset highway, 2 = urban dusk skyline.
 SDL_Texture* buildCover(SDL_Renderer* ren, int style, int size);
 
-// User-supplied cover (sdmc). Center-cropped, rounded corners. nullptr if missing/invalid.
+// Corner radius of every cover texture, as a fraction of its side.
+inline constexpr float kCoverRadius = 0.07f;
+
+// User-supplied cover (sdmc). Center-cropped to a square with rounded corners and otherwise left
+// untouched, because real box art carries its own logo. nullptr if missing/invalid.
 SDL_Texture* loadUserCover(SDL_Renderer* ren, const std::string& path, int size);
 
-// Wide panoramic hero banner (cached once at startup, smoothly fades into obsidian at bottom/edges).
+// Wide hero banner size on the Home screen (1920x620 artwork scaled to the 1280px canvas).
+inline constexpr int kHeroW = 1280;
+inline constexpr int kHeroH = 413;
+
+// Procedural hero banner, smoothly fading into obsidian at the bottom and edges.
 // style: 0 = Grove sunset palms & powerlines, 1 = neon coastal highway, 2 = dusk city skyline, 3 = emerald grid.
-SDL_Texture* buildHero(SDL_Renderer* ren, int style, int w = 640, int h = 210);
+SDL_Texture* buildHero(SDL_Renderer* ren, int style, int w = 640, int h = 207);
 
 // Optional user-supplied hero banner (`sdmc:/switch/GantonLauncher/heroes/<id>.png|.jpg`).
-SDL_Texture* loadUserHero(SDL_Renderer* ren, const std::string& path, int w = 640, int h = 210);
+SDL_Texture* loadUserHero(SDL_Renderer* ren, const std::string& path, int w = kHeroW,
+                          int h = kHeroH);
 
 } // namespace art

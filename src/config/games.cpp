@@ -2,8 +2,10 @@
 #include "config/games.hpp"
 
 #include "platform/nro_meta.hpp"
+#include "ui/i18n.hpp"
 #include "util/fs.hpp"
 
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -11,22 +13,9 @@
 #include <dirent.h>
 #include <sys/stat.h>
 
+using i18n::L;
+
 namespace {
-
-const char* kIdMonths[12] = {
-    "Jan", "Feb", "Mar", "Apr", "Mei", "Jun",
-    "Jul", "Agu", "Sep", "Okt", "Nov", "Des"
-};
-
-std::string formatIndonesianDate(time_t t) {
-    if (t <= 0) return "Belum Pernah";
-    struct tm* lt = localtime(&t);
-    if (!lt) return "Belum Pernah";
-    int m = (lt->tm_mon >= 0 && lt->tm_mon < 12) ? lt->tm_mon : 0;
-    char buf[32];
-    std::snprintf(buf, sizeof(buf), "%d %s", lt->tm_mday, kIdMonths[m]);
-    return buf;
-}
 
 int parseLastLogUptimeSec(const std::string& logPath) {
     if (logPath.empty() || !fsx::isFile(logPath)) return -1;
@@ -51,30 +40,44 @@ int parseLastLogUptimeSec(const std::string& logPath) {
     return best;
 }
 
-void formatPlaytimeStrings(int totalSec, std::string& outFull, std::string& outShort) {
-    if (totalSec <= 0) {
-        outFull = "Belum Dimainkan";
-        outShort = "--";
-        return;
-    }
-    char bShort[32], bFull[64];
-    if (totalSec >= 3600) {
-        double hrs = (double)totalSec / 3600.0;
-        int whole = (int)hrs;
-        int tenth = (int)((hrs - whole) * 10.0 + 0.5);
-        if (tenth >= 10) { ++whole; tenth = 0; }
-        std::snprintf(bShort, sizeof(bShort), "%d,%d Jam", whole, tenth);
-        std::snprintf(bFull, sizeof(bFull), "%d,%d Jam Dimainkan", whole, tenth);
-    } else {
-        int mins = std::max(1, (totalSec + 30) / 60);
-        std::snprintf(bShort, sizeof(bShort), "%d Menit", mins);
-        std::snprintf(bFull, sizeof(bFull), "%d Menit Dimainkan", mins);
-    }
-    outShort = bShort;
-    outFull = bFull;
+} // namespace
+
+std::string displaySubtitle(const GameDef& d) {
+    return d.customSlot ? std::string(L("Game Custom (.nro)", "Custom Game (.nro)")) : d.subtitle;
 }
 
-} // namespace
+std::string lastPlayedLabel(const GameState& s) {
+    if (!s.tracksSessions) return "--";
+    struct tm* lt = s.lastPlayed > 0 ? localtime(&s.lastPlayed) : nullptr;
+    if (!lt) return L("Belum Pernah", "Never");
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "%d %s", lt->tm_mday, i18n::monthShort(lt->tm_mon));
+    return buf;
+}
+
+std::string playtimeShort(const GameState& s) {
+    if (s.playSeconds <= 0) return "--";
+    char buf[32];
+    if (s.playSeconds >= 3600) {
+        const int tenths = (int)((double)s.playSeconds / 360.0 + 0.5);
+        std::snprintf(buf, sizeof(buf), L("%d,%d Jam", "%d.%d hr"), tenths / 10, tenths % 10);
+    } else {
+        std::snprintf(buf, sizeof(buf), L("%d Menit", "%d min"),
+                      std::max(1, (s.playSeconds + 30) / 60));
+    }
+    return buf;
+}
+
+std::string playtimeLabel(const GameState& s) {
+    if (!s.tracksSessions) return L("Waktu main tidak dicatat", "Playtime not tracked");
+    if (s.playSeconds <= 0) return L("Belum Dimainkan", "Not played yet");
+    return playtimeShort(s) + L(" Dimainkan", " played");
+}
+
+std::string fileNameOf(const std::string& path) {
+    size_t slash = path.find_last_of('/');
+    return slash == std::string::npos ? path : path.substr(slash + 1);
+}
 
 void GameRegistry::loadDefaults() {
     defs_.clear();
@@ -97,6 +100,28 @@ void GameRegistry::loadDefaults() {
     carl.requiredDirs    = {"anim", "audio", "data", "models", "text"};
     carl.coverStyle      = 0;
     defs_.push_back(carl);
+
+    // Trilogy lineup: classic PC-based Switch ports only (no mobile / Definitive Edition builds).
+    GameDef vice;
+    vice.id          = "revc";
+    vice.title       = "GTA: Vice City";
+    vice.subtitle    = "reVC";
+    vice.installDir  = "sdmc:/switch/reVC";
+    vice.vanillaNro  = "sdmc:/switch/reVC/reVC.nro";
+    vice.otaManaged  = false;
+    vice.coverStyle  = 1;
+    defs_.push_back(vice);
+
+    GameDef gta3;
+    gta3.id          = "gta3";
+    gta3.title       = "GTA III";
+    gta3.subtitle    = "re3";
+    gta3.installDir  = "sdmc:/switch/gta3-nx";
+    gta3.vanillaNro  = "sdmc:/switch/gta3-nx/gta3-nx.nro";
+    gta3.altNro      = "sdmc:/switch/re3/re3.nro";   // classic re3-nx location
+    gta3.otaManaged  = false;
+    gta3.coverStyle  = 2;
+    defs_.push_back(gta3);
 
     GameDef s3dx;
     s3dx.id          = "super3dxplus_nx";
@@ -145,11 +170,11 @@ void GameRegistry::scanCustomGames() {
         GameDef cg;
         cg.id              = "custom_" + stem;
         cg.title           = stem;
-        cg.subtitle        = "Game Custom (.nro)";
         cg.installDir      = customDir;
         cg.vanillaNro      = full;
         cg.requiresFullRam = false;
         cg.customSlot      = true;
+        cg.otaManaged      = false;
         cg.coverStyle      = 3;
         defs_.push_back(cg);
         ++added;
@@ -172,7 +197,12 @@ void GameRegistry::validate(size_t i) {
     const GameDef& d = defs_[i];
     GameState st;
 
-    st.vanillaPresent = fsx::isFile(d.vanillaNro);
+    if (!d.vanillaNro.empty() && fsx::isFile(d.vanillaNro)) {
+        st.resolvedNro = d.vanillaNro;
+    } else if (!d.altNro.empty() && fsx::isFile(d.altNro)) {
+        st.resolvedNro = d.altNro;
+    }
+    st.vanillaPresent = !st.resolvedNro.empty();
     st.asiDirPresent  = !d.asiDir.empty() && fsx::isDir(d.asiDir);
 
     // Primary v0.4.0 path (`sdmc:/switch/CarlNX-ASI/CarlNX-ASI.nro`) with v0.3.0 fallback
@@ -187,7 +217,7 @@ void GameRegistry::validate(size_t i) {
     st.symbolsPresent = (!d.symbolsFile.empty() && fsx::isFile(d.symbolsFile)) ||
                         (!d.altSymbolsFile.empty() && fsx::isFile(d.altSymbolsFile));
 
-    if (st.vanillaPresent) st.version = nro::readDisplayVersion(d.vanillaNro);
+    if (st.vanillaPresent) st.version = nro::readDisplayVersion(st.resolvedNro);
 
     for (const std::string& dir : d.requiredDirs) {
         DirCheck c;
@@ -208,20 +238,18 @@ void GameRegistry::validate(size_t i) {
     }
 
     // Last played date & session playtime summary (strictly read-only from session logs)
-    time_t lastMtime = 0;
+    st.tracksSessions = !d.logFile.empty();
     struct stat lst;
     if (!d.logFile.empty() && stat(d.logFile.c_str(), &lst) == 0 && S_ISREG(lst.st_mode)) {
-        lastMtime = lst.st_mtime;
+        st.lastPlayed = lst.st_mtime;
     } else if (!d.prevLogFile.empty() && stat(d.prevLogFile.c_str(), &lst) == 0 &&
                S_ISREG(lst.st_mode)) {
-        lastMtime = lst.st_mtime;
+        st.lastPlayed = lst.st_mtime;
     }
-    st.lastPlayedLabel = formatIndonesianDate(lastMtime);
 
-    int secA = parseLastLogUptimeSec(d.logFile);
-    int secB = parseLastLogUptimeSec(d.prevLogFile);
-    int totalSec = (secA > 0 ? secA : 0) + (secB > 0 ? secB : 0);
-    formatPlaytimeStrings(totalSec, st.playtimeLabel, st.playtimeShort);
+    const int secA = parseLastLogUptimeSec(d.logFile);
+    const int secB = parseLastLogUptimeSec(d.prevLogFile);
+    st.playSeconds = (secA > 0 ? secA : 0) + (secB > 0 ? secB : 0);
 
     if (!st.vanillaPresent) {
         st.status = d.futureSlot ? GameStatus::ComingSoon : GameStatus::NroMissing;
@@ -241,5 +269,15 @@ std::string GameRegistry::launchTarget(size_t i, LaunchMode mode) const {
         if (!st.resolvedModdedNro.empty()) return st.resolvedModdedNro;
         return d.moddedNro;
     }
-    return d.vanillaNro;
+    return mainNro(i);
+}
+
+const std::string& GameRegistry::mainNro(size_t i) const {
+    return states_[i].resolvedNro.empty() ? defs_[i].vanillaNro : states_[i].resolvedNro;
+}
+
+std::string GameRegistry::activeDir(size_t i) const {
+    const std::string& nro = states_[i].resolvedNro;
+    if (nro.empty() || nro == defs_[i].vanillaNro) return defs_[i].installDir;
+    return nro.substr(0, nro.find_last_of('/'));
 }

@@ -66,8 +66,10 @@ struct DashCtx {
     bool fullRam;
     const IconSet& icons;
     SDL_Texture* const* covers;   // one per game slot
-    SDL_Texture* const* heroes;   // one panoramic hero per game slot
-    SDL_Texture* utilHero;        // panoramic hero for Custom / Utility items
+    const uint8_t* coverIsArt;    // per slot: 1 = user artwork (has its own logo), 0 = procedural
+    SDL_Texture* hero;            // banner of the focused game / utility
+    SDL_Texture* heroPrev;        // banner being faded out (may be null)
+    float heroMix;                // 0..1 cross-fade progress towards `hero`
     float time;
     float uiFps;
     TouchFeedback touch;
@@ -107,8 +109,7 @@ public:
     Action hitPrompt(float x, float y) const;
 
 private:
-    float cardWidth(const Tile& t, float anim) const;
-    float cardHeight(const Tile& t, float anim) const;
+    float tileSize(float anim) const;
     float maxScroll() const;
 
     void drawHeroSection(Renderer& r, const DashCtx& ctx);

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/screen_settings.hpp"
+#include "ui/i18n.hpp"
 
 #include "util/fs.hpp"
 
@@ -13,6 +14,8 @@
 #include <cstring>
 #include <dirent.h>
 #include <sys/stat.h>
+
+using i18n::L;
 
 namespace {
 
@@ -30,17 +33,17 @@ const Color kRed(244, 92, 92, 255);
 
 const char* tabTitle(SettingsTab t) {
     switch (t) {
-        case SettingsTab::Umum:              return "Umum";
-        case SettingsTab::TampilanTema:      return "Tampilan & Tema";
-        case SettingsTab::AudioMusik:        return "Audio & Musik";
-        case SettingsTab::PenyimpananByoa:   return "Penyimpanan & BYOA";
-        case SettingsTab::PembaruanOtomatis: return "Pembaruan Otomatis";
-        case SettingsTab::DataLog:           return "Data & Log";
-        case SettingsTab::ModeModAsi:        return "Mode Mod (ASI)";
-        case SettingsTab::TentangLisensi:    return "Tentang & Lisensi";
+        case SettingsTab::Umum:              return L("Umum", "General");
+        case SettingsTab::TampilanTema:      return L("Tampilan & Tema", "Display & Theme");
+        case SettingsTab::AudioMusik:        return L("Audio & Musik", "Audio & Music");
+        case SettingsTab::PenyimpananByoa:   return L("Penyimpanan & BYOA", "Storage & BYOA");
+        case SettingsTab::PembaruanOtomatis: return L("Pembaruan Otomatis", "Automatic Updates");
+        case SettingsTab::DataLog:           return L("Data & Log", "Data & Logs");
+        case SettingsTab::ModeModAsi:        return L("Mode Mod (ASI)", "Mod Mode (ASI)");
+        case SettingsTab::TentangLisensi:    return L("Tentang & Lisensi", "About & License");
         case SettingsTab::Count:             break;
     }
-    return "Umum";
+    return L("Umum", "General");
 }
 
 std::string stripV(const std::string& v) {
@@ -76,10 +79,10 @@ std::string fmtSpeed(int64_t bps) {
 }
 
 const char* glowLabel(int pct) {
-    if (pct <= 5) return "Mati (0%)  >";
-    if (pct <= 42) return "Rendah (35%)  >";
-    if (pct <= 80) return "Sedang (60%)  >";
-    return "Tinggi (100%)  >";
+    if (pct <= 5) return L("Mati (0%)  >", "Off (0%)  >");
+    if (pct <= 42) return L("Rendah (35%)  >", "Low (35%)  >");
+    if (pct <= 80) return L("Sedang (60%)  >", "Medium (60%)  >");
+    return L("Tinggi (100%)  >", "High (100%)  >");
 }
 
 int nextGlowPct(int cur, int dir) {
@@ -96,9 +99,9 @@ int nextGlowPct(int cur, int dir) {
 }
 
 const char* textScaleLabel(int pct) {
-    if (pct <= 97) return "Ringkas (95%)  >";
-    if (pct >= 106) return "Besar (110%)  >";
-    return "Normal (100%)  >";
+    if (pct <= 97) return L("Ringkas (95%)  >", "Compact (95%)  >");
+    if (pct >= 106) return L("Besar (110%)  >", "Large (110%)  >");
+    return L("Normal (100%)  >", "Normal (100%)  >");
 }
 
 int nextTextScalePct(int cur, int dir) {
@@ -376,15 +379,18 @@ SettingsCmd SettingsScreen::backupCarlNxSaves() {
     const std::string srcDir = "sdmc:/switch/CarlNX/user";
     const std::string dstDir = "sdmc:/switch/GantonLauncher/backups/CarlNX_user";
     if (!fsx::isDir(srcDir)) {
-        return emitToast("Folder save sdmc:/switch/CarlNX/user belum ada",
+        return emitToast(L("Folder save sdmc:/switch/CarlNX/user belum ada",
+                           "Save folder sdmc:/switch/CarlNX/user does not exist yet"),
                          SettingsCmd::ToastWarning);
     }
     if (!fsx::mkdirs(dstDir)) {
-        return emitToast("Gagal membuat folder cadangan di kartu SD", SettingsCmd::ToastError);
+        return emitToast(L("Gagal membuat folder cadangan di kartu SD",
+                           "Could not create the backup folder on the SD card"), SettingsCmd::ToastError);
     }
 
     DIR* d = opendir(srcDir.c_str());
-    if (!d) return emitToast("Gagal membuka folder save CarlNX", SettingsCmd::ToastError);
+    if (!d) return emitToast(L("Gagal membuka folder save CarlNX",
+                               "Could not open the CarlNX save folder"), SettingsCmd::ToastError);
 
     int copied = 0;
     while (struct dirent* e = readdir(d)) {
@@ -400,11 +406,13 @@ SettingsCmd SettingsScreen::backupCarlNxSaves() {
     closedir(d);
 
     if (copied == 0) {
-        return emitToast("Belum ada file save (.b / .ini) untuk dicadangkan",
+        return emitToast(L("Belum ada file save (.b / .ini) untuk dicadangkan",
+                           "No save files (.b / .ini) to back up yet"),
                          SettingsCmd::ToastInfo);
     }
     char buf[128];
-    std::snprintf(buf, sizeof(buf), "%d file save/profil dicadangkan ke backups/CarlNX_user", copied);
+    std::snprintf(buf, sizeof(buf), L("%d file save/profil dicadangkan ke backups/CarlNX_user",
+                                      "%d save/profile file(s) backed up to backups/CarlNX_user"), copied);
     return emitToast(buf, SettingsCmd::ToastSuccess);
 }
 
@@ -415,13 +423,15 @@ SettingsCmd SettingsScreen::exportGameLog(const GameRegistry& games, bool summar
 
     const std::string outDir = "sdmc:/switch/GantonLauncher/downloads";
     if (!fsx::mkdirs(outDir)) {
-        return emitToast("Gagal membuat folder downloads di sdmc:/switch/GantonLauncher/",
+        return emitToast(L("Gagal membuat folder downloads di sdmc:/switch/GantonLauncher/",
+                           "Could not create the downloads folder in sdmc:/switch/GantonLauncher/"),
                          SettingsCmd::ToastError);
     }
 
     std::string out;
-    out += "=== Ringkasan Data & Log: " + d.title + " (GantonLauncher v" GL_VERSION_STR ") ===\n";
-    out += "Direktori : " + d.installDir + "\n";
+    out += L("=== Ringkasan Data & Log: ",
+             "=== Data & Log Summary: ") + d.title + " (GantonLauncher v" GL_VERSION_STR ") ===\n";
+    out += L("Direktori : ", "Directory : ") + games.activeDir((size_t)slotGame_) + "\n";
     out += std::string("Binary    : ") + (st.vanillaPresent ? ("OK (" + st.version + ")") : "MISSING") + "\n";
     out += std::string("ASI Mode  : ") + (st.modAvailable() ? "READY" : "OPTIONAL / NOT READY") + "\n";
     for (const DirCheck& dc : st.dirs) {
@@ -440,10 +450,11 @@ SettingsCmd SettingsScreen::exportGameLog(const GameRegistry& games, bool summar
     std::string fname = summaryOnly ? (d.id + "_ringkasan.txt") : (d.id + "_log_export.txt");
     std::string fullOut = outDir + "/" + fname;
     if (!fsx::atomicWrite(fullOut, out)) {
-        return emitToast("Gagal mengekspor log ke kartu SD", SettingsCmd::ToastError);
+        return emitToast(L("Gagal mengekspor log ke kartu SD",
+                           "Could not export the log to the SD card"), SettingsCmd::ToastError);
     }
-    return emitToast(summaryOnly ? ("Ringkasan disimpan: " + fullOut)
-                                 : ("Log diekspor ke: " + fullOut),
+    return emitToast(summaryOnly ? (L("Ringkasan disimpan: ", "Summary saved: ") + fullOut)
+                                 : (L("Log diekspor ke: ", "Log exported to: ") + fullOut),
                      SettingsCmd::ToastSuccess);
 }
 
@@ -459,16 +470,19 @@ SettingsCmd SettingsScreen::activateUmum(int row, int /*dir*/, GameRegistry& /*g
     }
     if (row == 1) {
         if (fullRam) {
-            return emitToast("Aktif: Title Override (Full RAM) terdeteksi", SettingsCmd::ToastSuccess);
+            return emitToast(L("Aktif: Title Override (Full RAM) terdeteksi",
+                               "Active: Title Override (Full RAM) detected"), SettingsCmd::ToastSuccess);
         }
-        return emitToast("Applet Mode aktif: buka game Switch sambil tahan R untuk Full RAM",
+        return emitToast(L("Applet Mode aktif: buka game Switch sambil tahan R untuk Full RAM",
+                           "Applet Mode is active: hold R while opening a Switch game for Full RAM"),
                          SettingsCmd::ToastWarning);
     }
     if (row == 2) settings.autoLaunchLast = !settings.autoLaunchLast;
     else if (row == 3) settings.showClockBattery = !settings.showClockBattery;
     else if (row == 4) settings.hdRumble = !settings.hdRumble;
     else if (row == 5) settings.confirmExit = !settings.confirmExit;
-    if (!settings.save()) return emitToast("Gagal menyimpan launcher.ini", SettingsCmd::ToastError);
+    if (!settings.save()) return emitToast(L("Gagal menyimpan launcher.ini",
+                                             "Could not save launcher.ini"), SettingsCmd::ToastError);
     return SettingsCmd::None;
 }
 
@@ -482,7 +496,7 @@ SettingsCmd SettingsScreen::activateTema(int row, int col, int dir, Settings& se
         int c = std::max(0, std::min(2, col));
         settings.theme = kOfficialPresets[c];
         settings.save();
-        return emitToast(std::string("Tema aktif: ") + themeDisplayName(settings.theme),
+        return emitToast(std::string(L("Tema aktif: ", "Active theme: ")) + themeDisplayName(settings.theme),
                          SettingsCmd::ToastSuccess);
     }
     if (row == 1) settings.glassEffects = !settings.glassEffects;
@@ -490,7 +504,8 @@ SettingsCmd SettingsScreen::activateTema(int row, int col, int dir, Settings& se
     else if (row == 3) settings.transitionAnim = !settings.transitionAnim;
     else if (row == 4) settings.textScalePct = nextTextScalePct(settings.textScalePct, dir);
     else if (row == 5) settings.saltyOverlay = !settings.saltyOverlay;
-    if (!settings.save()) return emitToast("Gagal menyimpan launcher.ini", SettingsCmd::ToastError);
+    if (!settings.save()) return emitToast(L("Gagal menyimpan launcher.ini",
+                                             "Could not save launcher.ini"), SettingsCmd::ToastError);
     return SettingsCmd::None;
 }
 
@@ -530,7 +545,8 @@ SettingsCmd SettingsScreen::activateAudio(int row, int col, int dir, Settings& s
         if (col == 0) {
             audio.scanUserTracks();
             char buf[96];
-            std::snprintf(buf, sizeof(buf), "User Tracks dipindai: %d file audio ditemukan",
+            std::snprintf(buf, sizeof(buf), L("User Tracks dipindai: %d file audio ditemukan",
+                                              "User Tracks scanned: %d audio file(s) found"),
                           audio.stats().totalFiles);
             return emitToast(buf, SettingsCmd::ToastSuccess);
         }
@@ -546,12 +562,14 @@ SettingsCmd SettingsScreen::activateStorage(int row, int col, GameRegistry& game
         settings.byoaDir = Settings::kDefaultByoaDir;
         settings.save();
         refreshStorageCache(games, settings);
-        return emitToast("Jalur BYOA diverifikasi: " + settings.byoaDir, SettingsCmd::ToastInfo);
+        return emitToast(L("Jalur BYOA diverifikasi: ",
+                           "BYOA path verified: ") + settings.byoaDir, SettingsCmd::ToastInfo);
     }
     if (row == 1) {
         refreshStorageCache(games, settings);
-        return emitToast(asiDetected_ ? "Direktori Loader ASI terdeteksi"
-                                      : "Folder sdmc:/switch/CarlNX-ASI belum ditemukan",
+        return emitToast(asiDetected_ ? L("Direktori Loader ASI terdeteksi", "ASI loader folder detected")
+                                      : L("Folder sdmc:/switch/CarlNX-ASI belum ditemukan",
+                                          "Folder sdmc:/switch/CarlNX-ASI was not found"),
                          asiDetected_ ? SettingsCmd::ToastSuccess : SettingsCmd::ToastWarning);
     }
     if (row == 2) {
@@ -569,13 +587,15 @@ SettingsCmd SettingsScreen::activateStorage(int row, int col, GameRegistry& game
             games.validateAll();
             updater.syncLocalStates(games);
             refreshStorageCache(games, settings);
-            return emitToast("Aset BYOA & penyimpanan microSD berhasil dipindai ulang",
+            return emitToast(L("Aset BYOA & penyimpanan microSD berhasil dipindai ulang",
+                               "BYOA assets & microSD storage rescanned"),
                              SettingsCmd::ToastSuccess);
         }
         int removed = fsx::cleanDirFiles(std::string(Settings::kDir) + "/cache");
         refreshStorageCache(games, settings);
         char buf[96];
-        std::snprintf(buf, sizeof(buf), "Cache dibersihkan (%d file sementara dihapus)", removed);
+        std::snprintf(buf, sizeof(buf), L("Cache dibersihkan (%d file sementara dihapus)",
+                                          "Cache cleared (%d temporary file(s) removed)"), removed);
         return emitToast(buf, SettingsCmd::ToastSuccess);
     }
     return SettingsCmd::None;
@@ -599,14 +619,16 @@ SettingsCmd SettingsScreen::activateOta(int row, int col, GameRegistry& games,
         Settings& mut = const_cast<Settings&>(settings);
         mut.releaseChannelBeta = !mut.releaseChannelBeta;
         mut.save();
-        return emitToast(mut.releaseChannelBeta ? "Saluran rilis: Beta (Aktif)"
-                                                : "Saluran rilis: Stabil (Aktif)",
+        return emitToast(mut.releaseChannelBeta ? L("Saluran rilis: Beta (Aktif)", "Release channel: Beta (Active)")
+                                                : L("Saluran rilis: Stabil (Aktif)",
+                                                    "Release channel: Stable (Active)"),
                          SettingsCmd::ToastInfo);
     }
     if (row == 2) {
         if (col == 1 || items.empty()) {
             updater.startCheck(settings.manifestUrl, games);
-            return emitToast("Memeriksa manifest pembaruan dari GitHub...", SettingsCmd::ToastInfo);
+            return emitToast(L("Memeriksa manifest pembaruan dari GitHub...",
+                               "Checking the update manifest on GitHub..."), SettingsCmd::ToastInfo);
         }
         int sel = std::max(0, std::min(otaSelectedComponent_, (int)items.size() - 1));
         const UpdateItem& it = items[(size_t)sel];
@@ -620,9 +642,11 @@ SettingsCmd SettingsScreen::activateOta(int row, int col, GameRegistry& games,
             return SettingsCmd::None;
         }
         if (it.state == UpdateItemState::UpToDate) {
-            return emitToast(it.title + " sudah berada pada versi terbaru", SettingsCmd::ToastInfo);
+            return emitToast(it.title + L(" sudah berada pada versi terbaru",
+                                          " is already up to date"), SettingsCmd::ToastInfo);
         }
-        return emitToast("Belum ada paket rilis publik untuk " + it.title, SettingsCmd::ToastInfo);
+        return emitToast(L("Belum ada paket rilis publik untuk ",
+                           "No public release yet for ") + it.title, SettingsCmd::ToastInfo);
     }
     if (row >= 3) {
         int idx = row - 3;
@@ -640,7 +664,8 @@ SettingsCmd SettingsScreen::activateDataLog(int col, GameRegistry& games, Update
         games.validateAll();
         updater.syncLocalStates(games);
         refreshLogCache(games);
-        return emitToast("Kesehatan folder BYOA & log berhasil dipindai ulang",
+        return emitToast(L("Kesehatan folder BYOA & log berhasil dipindai ulang",
+                           "BYOA folder health & logs rescanned"),
                          SettingsCmd::ToastSuccess);
     }
     if (col == 1) return exportGameLog(games, false);
@@ -650,7 +675,8 @@ SettingsCmd SettingsScreen::activateDataLog(int col, GameRegistry& games, Update
 
 SettingsCmd SettingsScreen::activateAsi(int row, int col, GameRegistry& games, Settings& settings) {
     if (slotGame_ != 0) {
-        return emitToast("Loader ASI saat ini khusus untuk slot CarlNX", SettingsCmd::ToastInfo);
+        return emitToast(L("Loader ASI saat ini khusus untuk slot CarlNX",
+                           "The ASI loader is currently available for CarlNX only"), SettingsCmd::ToastInfo);
     }
     int scriptCount = (int)asiScripts_.size();
 
@@ -659,16 +685,19 @@ SettingsCmd SettingsScreen::activateAsi(int row, int col, GameRegistry& games, S
         if (!settings.carlnxModded) {
             if (carl < 0 || !games.state((size_t)carl).modAvailable()) {
                 return emitToast(
-                    "CarlNX-ASI.nro + gta_sa.elf.symbols.txt belum ditemukan di CarlNX-ASI/",
+                    L("CarlNX-ASI.nro + gta_sa.elf.symbols.txt belum ditemukan di CarlNX-ASI/",
+                      "CarlNX-ASI.nro + gta_sa.elf.symbols.txt not found in CarlNX-ASI/"),
                     SettingsCmd::ToastWarning);
             }
             settings.carlnxModded = true;
             settings.save();
-            return emitToast("Loader ASI diaktifkan (CarlNX-ASI.nro)", SettingsCmd::ToastSuccess);
+            return emitToast(L("Loader ASI diaktifkan (CarlNX-ASI.nro)",
+                               "ASI loader enabled (CarlNX-ASI.nro)"), SettingsCmd::ToastSuccess);
         } else {
             settings.carlnxModded = false;
             settings.save();
-            return emitToast("Loader ASI dinonaktifkan (kembali ke Vanilla gta_sa.nro)",
+            return emitToast(L("Loader ASI dinonaktifkan (kembali ke Vanilla gta_sa.nro)",
+                               "ASI loader disabled (back to vanilla gta_sa.nro)"),
                              SettingsCmd::ToastInfo);
         }
     }
@@ -678,11 +707,12 @@ SettingsCmd SettingsScreen::activateAsi(int row, int col, GameRegistry& games, S
         std::string targetPath = sc.enabled ? (sc.dirPath + "/" + sc.displayName + ".off")
                                             : (sc.dirPath + "/" + sc.displayName);
         if (!fsx::safeRename(sc.fullPath, targetPath)) {
-            return emitToast("Gagal mengubah status " + sc.displayName, SettingsCmd::ToastError);
+            return emitToast(L("Gagal mengubah status ",
+                               "Could not change the state of ") + sc.displayName, SettingsCmd::ToastError);
         }
         sc.fullPath = targetPath;
         sc.enabled = !sc.enabled;
-        return emitToast(sc.displayName + (sc.enabled ? " diaktifkan" : " dinonaktifkan"),
+        return emitToast(sc.displayName + (sc.enabled ? L(" diaktifkan", " enabled") : L(" dinonaktifkan", " disabled")),
                          SettingsCmd::ToastInfo);
     }
 
@@ -692,7 +722,8 @@ SettingsCmd SettingsScreen::activateAsi(int row, int col, GameRegistry& games, S
         games.validateAll();
         refreshAsiCache(games, settings);
         char buf[112];
-        std::snprintf(buf, sizeof(buf), "Folder CarlNX-ASI/ dipindai (%zu skrip .asi ditemukan)",
+        std::snprintf(buf, sizeof(buf), L("Folder CarlNX-ASI/ dipindai (%zu skrip .asi ditemukan)",
+                                          "CarlNX-ASI/ folder scanned (%zu .asi script(s) found)"),
                       asiScripts_.size());
         return emitToast(buf, SettingsCmd::ToastSuccess);
     }
@@ -711,7 +742,8 @@ SettingsCmd SettingsScreen::activateAsi(int row, int col, GameRegistry& games, S
         settings.carlnxModded = false;
         settings.save();
         char buf[112];
-        std::snprintf(buf, sizeof(buf), "Semua mod ASI dinonaktifkan (%d skrip dimatikan)",
+        std::snprintf(buf, sizeof(buf), L("Semua mod ASI dinonaktifkan (%d skrip dimatikan)",
+                                          "All ASI mods disabled (%d script(s) turned off)"),
                       disabled);
         return emitToast(buf, SettingsCmd::ToastInfo);
     }
@@ -730,7 +762,7 @@ SettingsCmd SettingsScreen::handleButtons(uint64_t down, uint64_t nav, SDL_Rende
         updater.snapshot(prog, items);
         if ((down & HidNpadButton_B) && prog.phase != UpdatePhase::Verifying) {
             updater.requestCancel();
-            return emitToast("Membatalkan pengunduhan...", SettingsCmd::ToastWarning);
+            return emitToast(L("Membatalkan pengunduhan...", "Cancelling download..."), SettingsCmd::ToastWarning);
         }
         return SettingsCmd::None;
     }
@@ -764,7 +796,8 @@ SettingsCmd SettingsScreen::handleButtons(uint64_t down, uint64_t nav, SDL_Rende
             audio.applyBgmSettings(settings.bgmEnabled, settings.bgmVolume);
             audio.setPlayerVolume(settings.playerVolume);
             settings.save();
-            return emitToast("Pengaturan dikembalikan ke default Grove Emerald v0.4.0",
+            return emitToast(L("Pengaturan dikembalikan ke default (Grove Emerald)",
+                               "Settings restored to defaults (Grove Emerald)"),
                              SettingsCmd::ToastSuccess);
         }
     }
@@ -772,7 +805,7 @@ SettingsCmd SettingsScreen::handleButtons(uint64_t down, uint64_t nav, SDL_Rende
         if (tab_ == SettingsTab::TampilanTema) {
             settings.theme = cycleTheme(settings.theme, 1);
             settings.save();
-            return emitToast(std::string("Pratinjau tema: ") + themeDisplayName(settings.theme),
+            return emitToast(std::string(L("Pratinjau tema: ", "Theme preview: ")) + themeDisplayName(settings.theme),
                              SettingsCmd::ToastInfo);
         }
         if (tab_ == SettingsTab::AudioMusik) return activateAudio(4, 0, 0, settings, audio);
@@ -1043,7 +1076,8 @@ SettingsCmd SettingsScreen::handleTap(float x, float y, SDL_Renderer* sdlRen, Ga
             i18n::setLang(settings.lang);
             audio.applyBgmSettings(settings.bgmEnabled, settings.bgmVolume);
             settings.save();
-            return emitToast("Pengaturan dikembalikan ke default Grove Emerald v0.4.0",
+            return emitToast(L("Pengaturan dikembalikan ke default (Grove Emerald)",
+                               "Settings restored to defaults (Grove Emerald)"),
                              SettingsCmd::ToastSuccess);
         }
         if (tab_ == SettingsTab::TampilanTema) {
@@ -1163,16 +1197,16 @@ void SettingsScreen::draw(Renderer& r, const DashCtx& ctx) {
     // 1. Left Split-Screen Settings Sidebar (inactive items 100% borderless; ONLY active highlighted!)
     int otaCount = ctx.updater.availableCount();
     sidebarEntries_ = {
-        {Icon::Gear,    "Umum",               0, {}},
-        {Icon::Palette, "Tampilan & Tema",    0, {}},
-        {Icon::Music,   "Audio & Musik",      0, {}},
-        {Icon::SdCard,  "Penyimpanan & BYOA", 0, {}},
-        {Icon::Update,  "Pembaruan Otomatis", otaCount, {}},
-        {Icon::Log,     "Data & Log",         0, {}},
-        {Icon::Gamepad, "Mode Mod (ASI)",     0, {}},
-        {Icon::Info,    "Tentang & Lisensi",  0, {}},
+        {Icon::Gear,    L("Umum", "General"),               0, {}},
+        {Icon::Palette, L("Tampilan & Tema", "Display & Theme"),    0, {}},
+        {Icon::Music,   L("Audio & Musik", "Audio & Music"),      0, {}},
+        {Icon::SdCard,  L("Penyimpanan & BYOA", "Storage & BYOA"), 0, {}},
+        {Icon::Update,  L("Pembaruan Otomatis", "Automatic Updates"), otaCount, {}},
+        {Icon::Log,     L("Data & Log", "Data & Logs"),         0, {}},
+        {Icon::Gamepad, L("Mode Mod (ASI)", "Mod Mode (ASI)"),     0, {}},
+        {Icon::Info,    L("Tentang & Lisensi", "About & License"),  0, {}},
     };
-    ui::drawSettingsSidebar(r, ctx, "PENGATURAN", Icon::Gear, sidebarEntries_, (int)tab_, !inPanel_);
+    ui::drawSettingsSidebar(r, ctx, L("PENGATURAN", "SETTINGS"), Icon::Gear, sidebarEntries_, (int)tab_, !inPanel_);
 
     // 2. Right Content Panel (strictly clipped above FooterBar!)
     {
@@ -1193,24 +1227,26 @@ void SettingsScreen::draw(Renderer& r, const DashCtx& ctx) {
 
     // 3. TopBar Breadcrumb ("Beranda > Pengaturan > [Submenu]")
     topBar_.isHomeTabs = false;
-    topBar_.breadcrumbs = {"Beranda", "Pengaturan", tabTitle(tab_)};
+    topBar_.breadcrumbs = {L("Beranda", "Home"), L("Pengaturan", "Settings"), tabTitle(tab_)};
     ui::drawTopBar(r, ctx, topBar_);
 
     // 4. FooterBar ("GPL-3.0 • v0.4.0 • Ganton Project")
     footerItems_.clear();
     if (tab_ == SettingsTab::PembaruanOtomatis && ctx.updater.isBusy()) {
-        footerItems_.push_back({Btn::B, "Batalkan Unduhan", 1});
+        footerItems_.push_back({Btn::B, L("Batalkan Unduhan", "Cancel Download"), 1});
     } else {
-        footerItems_.push_back({Btn::A, tab_ == SettingsTab::TentangLisensi ? "Ganti Tab" : "Pilih / Ubah", 0});
-        footerItems_.push_back({Btn::B, "Kembali", 1});
+        footerItems_.push_back({Btn::A, tab_ == SettingsTab::TentangLisensi ? L("Ganti Tab",
+                                                                                "Switch Tab") : L("Pilih / Ubah",
+                                                                                              "Select / Change"), 0});
+        footerItems_.push_back({Btn::B, L("Kembali", "Back"), 1});
         if (tab_ == SettingsTab::Umum) {
-            footerItems_.push_back({Btn::Y, "Reset Default", 2});
+            footerItems_.push_back({Btn::Y, L("Reset Default", "Reset Defaults"), 2});
         } else if (tab_ == SettingsTab::TampilanTema) {
-            footerItems_.push_back({Btn::X, "Pratinjau", 2});
+            footerItems_.push_back({Btn::X, L("Pratinjau", "Preview"), 2});
         } else if (tab_ == SettingsTab::PembaruanOtomatis) {
-            footerItems_.push_back({Btn::X, "Cek Ulang", 2});
+            footerItems_.push_back({Btn::X, L("Cek Ulang", "Check Again"), 2});
         } else if (tab_ != SettingsTab::TentangLisensi) {
-            footerItems_.push_back({Btn::X, "Pindai Ulang", 2});
+            footerItems_.push_back({Btn::X, L("Pindai Ulang", "Rescan"), 2});
         }
     }
     ui::drawFooterBar(r, ctx, footerItems_, ui::FooterVariant::SettingsGpl);
@@ -1219,18 +1255,19 @@ void SettingsScreen::draw(Renderer& r, const DashCtx& ctx) {
 // ---------------------------------------------------------------- Submenu 1: Umum
 
 void SettingsScreen::drawUmum(Renderer& r, const DashCtx& ctx) {
-    drawPanelHeader(r, "Umum", "Pengaturan dasar peluncur & perilaku sistem");
+    drawPanelHeader(r, L("Umum", "General"), L("Pengaturan dasar peluncur & perilaku sistem",
+                                 "Basic launcher settings & system behaviour"));
 
     const SDL_FRect card{kPanelX, 152.f, kPanelW, 348.f};
     ui::drawGlassCard(r, ctx, card, 14.f);
 
-    static const char* const kLabels[6] = {
-        "Bahasa Antarmuka",
-        "Mode Peluncuran Default",
-        "Buka Langsung ke Game Terakhir",
-        "Tampilkan Jam & Baterai",
-        "Getaran Navigasi (HD Rumble)",
-        "Konfirmasi Sebelum Keluar",
+    const char* const kLabels[6] = {
+        L("Bahasa Antarmuka", "Interface Language"),
+        L("Mode Peluncuran Default", "Default Launch Mode"),
+        L("Buka Langsung ke Game Terakhir", "Open Last Game on Start"),
+        L("Tampilkan Jam & Baterai", "Show Clock & Battery"),
+        L("Getaran Navigasi (HD Rumble)", "Navigation Rumble (HD Rumble)"),
+        L("Konfirmasi Sebelum Keluar", "Confirm Before Exit"),
     };
 
     const float rowH = card.h / 6.f;
@@ -1261,7 +1298,7 @@ void SettingsScreen::drawUmum(Renderer& r, const DashCtx& ctx) {
             r.text(lstr, rx, cy, 15, kMuted, false, HAlign::Right);
         } else if (i == 1) {
             const char* mstr = ctx.fullRam ? "Title Override (Full RAM)  >"
-                                           : "Applet Mode (Tahan R!)  >";
+                                           : L("Applet Mode (Tahan R!)  >", "Applet Mode (Hold R!)  >");
             r.text(mstr, rx, cy, 15, ctx.fullRam ? kMuted : kRed, !ctx.fullRam, HAlign::Right);
         } else if (i == 2) {
             ui::drawToggleSwitch(r, ctx, rx, cy, ctx.settings.autoLaunchLast);
@@ -1278,7 +1315,8 @@ void SettingsScreen::drawUmum(Renderer& r, const DashCtx& ctx) {
 // ---------------------------------------------------------------- Submenu 2: Tampilan & Tema
 
 void SettingsScreen::drawTema(Renderer& r, const DashCtx& ctx) {
-    drawPanelHeader(r, "Tampilan & Tema", "Kustomisasi visual, warna aksen & efek kaca");
+    drawPanelHeader(r, L("Tampilan & Tema", "Display & Theme"), L("Kustomisasi visual, warna aksen & efek kaca",
+                                            "Visual style, accent color & glass effects"));
     const ThemePalette& pal = themePalette(ctx.settings.theme);
 
     // Top Card: Preset Warna Aksen (ONLY 3 official presets matching Mockup #6!)
@@ -1286,7 +1324,7 @@ void SettingsScreen::drawTema(Renderer& r, const DashCtx& ctx) {
     ui::drawGlassCard(r, ctx, topCard, 14.f);
 
     r.texture(ctx.icons.get(Icon::Palette), {topCard.x + 22.f, topCard.y + 18.f, 18.f, 18.f}, kMuted);
-    r.text("Preset Warna Aksen", topCard.x + 48.f, topCard.y + 27.f, 16, kWhite, true);
+    r.text(L("Preset Warna Aksen", "Accent Color Presets"), topCard.x + 48.f, topCard.y + 27.f, 16, kWhite, true);
 
     struct PresetSpec {
         ThemeId id;
@@ -1294,10 +1332,11 @@ void SettingsScreen::drawTema(Renderer& r, const DashCtx& ctx) {
         Color swA;
         Color swB;
     };
-    static const PresetSpec kPresets[3] = {
+    const PresetSpec kPresets[3] = {
         {ThemeId::GroveGreen,  "Grove Emerald",  Color(38, 217, 108, 255), Color(38, 217, 108, 255)},
         {ThemeId::ViceNeon,    "Vice Neon",      Color(236, 72, 185, 255), Color(72, 218, 248, 255)},
-        {ThemeId::StealthDark, "Obsidian Murni", Color(168, 178, 192, 255), Color(118, 128, 142, 255)},
+        {ThemeId::StealthDark, L("Obsidian Murni",
+                                 "Pure Obsidian"), Color(168, 178, 192, 255), Color(118, 128, 142, 255)},
     };
 
     const float pGap = 16.f;
@@ -1332,21 +1371,21 @@ void SettingsScreen::drawTema(Renderer& r, const DashCtx& ctx) {
                           Color(255, 255, 255, 95));
 
         std::string lbl = kPresets[i].name;
-        if (active) lbl += " (Aktif)";
+        if (active) lbl += L(" (Aktif)", " (Active)");
         r.textFit(lbl, prc.x + 46.f, cy, 14, kWhite, prc.w - 58.f, active);
     }
 
     // Bottom Card: Pengaturan Visual (5 rows)
     const SDL_FRect botCard{kPanelX, 290.f, kPanelW, 304.f};
     ui::drawGlassCard(r, ctx, botCard, 14.f);
-    r.text("Pengaturan Visual", botCard.x + 24.f, botCard.y + 27.f, 16, kWhite, true);
+    r.text(L("Pengaturan Visual", "Visual Settings"), botCard.x + 24.f, botCard.y + 27.f, 16, kWhite, true);
 
-    static const char* const kVisLabels[5] = {
-        "Efek Kaca (Glassmorphism)",
-        "Ambient Glow Latar",
-        "Animasi Transisi Layar",
-        "Skala Teks",
-        "Overlay FPS SaltyNX",
+    const char* const kVisLabels[5] = {
+        L("Efek Kaca (Glassmorphism)", "Glass Effect (Glassmorphism)"),
+        L("Ambient Glow Latar", "Background Ambient Glow"),
+        L("Animasi Transisi Layar", "Screen Transition Animations"),
+        L("Skala Teks", "Text Size"),
+        L("Overlay FPS SaltyNX", "SaltyNX FPS Overlay"),
     };
 
     const float listTop = botCard.y + 50.f;
@@ -1379,17 +1418,19 @@ void SettingsScreen::drawTema(Renderer& r, const DashCtx& ctx) {
 // ---------------------------------------------------------------- Submenu 3: Audio & Musik
 
 void SettingsScreen::drawAudio(Renderer& r, const DashCtx& ctx) {
-    drawPanelHeader(r, "Audio & Musik", "Volume antarmuka, musik latar beranda & folder User Tracks");
+    drawPanelHeader(r, L("Audio & Musik",
+                         "Audio & Music"), L("Volume antarmuka, musik latar beranda & folder User Tracks",
+                                          "Interface volume, menu music & User Tracks folder"));
     const ThemePalette& pal = themePalette(ctx.settings.theme);
 
     const SDL_FRect topCard{kPanelX, 152.f, kPanelW, 244.f};
     ui::drawGlassCard(r, ctx, topCard, 14.f);
 
-    static const char* const kAudLabels[4] = {
-        "Musik Latar di Beranda (Menu BGM)",
-        "Volume Musik Latar (BGM)",
-        "Volume Pemutar User Tracks",
-        "Volume Efek Suara Navigasi UI",
+    const char* const kAudLabels[4] = {
+        L("Musik Latar di Beranda (Menu BGM)", "Menu Background Music (BGM)"),
+        L("Volume Musik Latar (BGM)", "Background Music Volume (BGM)"),
+        L("Volume Pemutar User Tracks", "User Tracks Player Volume"),
+        L("Volume Efek Suara Navigasi UI", "UI Navigation Sound Volume"),
     };
 
     const float rowH = topCard.h / 4.f;
@@ -1438,18 +1479,20 @@ void SettingsScreen::drawAudio(Renderer& r, const DashCtx& ctx) {
 
     const UserTracksStats& st = ctx.audio.stats();
     r.texture(ctx.icons.get(Icon::Music), {botCard.x + 22.f, botCard.y + 20.f, 20.f, 20.f}, pal.accentSoft);
-    r.text("Direktori User Tracks (Radio & Pemutar Bawaan)", botCard.x + 50.f, botCard.y + 30.f, 16,
+    r.text(L("Direktori User Tracks (Radio & Pemutar Bawaan)",
+             "User Tracks Folder (Radio & Built-in Player)"), botCard.x + 50.f, botCard.y + 30.f, 16,
            kWhite, true);
 
     char cntBuf[48];
-    std::snprintf(cntBuf, sizeof(cntBuf), "%d Lagu Terdeteksi", st.totalFiles);
+    std::snprintf(cntBuf, sizeof(cntBuf), L("%d Lagu Terdeteksi", "%d Tracks Found"), st.totalFiles);
     ui::drawBadgePill(r, botCard.x + botCard.w - 22.f, botCard.y + 30.f, cntBuf,
                       st.totalFiles > 0 ? ui::BadgeTone::Emerald : ui::BadgeTone::Neutral,
                       ctx.settings.theme, 12, false, nullptr, Icon::Check, HAlign::Right);
 
     r.textFit(ctx.settings.userTracksDir, botCard.x + 24.f, botCard.y + 62.f, 14, kMuted,
               botCard.w - 48.f);
-    r.text("Format didukung: MP3, FLAC, OGG, WAV, OPUS (Otomatis jeda BGM saat memutar lagu)",
+    r.text(L("Format didukung: MP3, FLAC, OGG, WAV, OPUS (Otomatis jeda BGM saat memutar lagu)",
+             "Supported: MP3, FLAC, OGG, WAV, OPUS (BGM pauses automatically during playback)"),
            botCard.x + 24.f, botCard.y + 88.f, 13, kDim);
 
     const float btnW = (botCard.w - 48.f - 16.f) * 0.5f;
@@ -1458,16 +1501,16 @@ void SettingsScreen::drawAudio(Renderer& r, const DashCtx& ctx) {
     panelHits_.push_back({4, 0, b1});
     panelHits_.push_back({4, 1, b2});
 
-    ui::drawPrimaryButton(r, ctx, b1, "Pindai Folder User Tracks",
+    ui::drawPrimaryButton(r, ctx, b1, L("Pindai Folder User Tracks", "Scan User Tracks Folder"),
                           inPanel_ && rowFocus_ == 4 && colFocus_ == 0, Icon::Count, Btn::X);
-    ui::drawSecondaryButton(r, ctx, b2, "Buka Pemutar Musik",
+    ui::drawSecondaryButton(r, ctx, b2, L("Buka Pemutar Musik", "Open Music Player"),
                             inPanel_ && rowFocus_ == 4 && colFocus_ == 1, Icon::Music);
 }
 
 // ---------------------------------------------------------------- Submenu 4: Penyimpanan & BYOA
 
 void SettingsScreen::drawStorage(Renderer& r, const DashCtx& ctx) {
-    drawPanelHeader(r, "Penyimpanan & BYOA", ctx.settings.byoaDir);
+    drawPanelHeader(r, L("Penyimpanan & BYOA", "Storage & BYOA"), ctx.settings.byoaDir);
     const ThemePalette& pal = themePalette(ctx.settings.theme);
 
     // Top Card: Penyimpanan microSD (sdmc:/) — Exact match to Mockup #2
@@ -1475,13 +1518,15 @@ void SettingsScreen::drawStorage(Renderer& r, const DashCtx& ctx) {
     ui::drawGlassCard(r, ctx, topCard, 14.f);
 
     r.texture(ctx.icons.get(Icon::SdCard), {topCard.x + 22.f, topCard.y + 18.f, 20.f, 20.f}, kMuted);
-    r.text("Penyimpanan microSD (sdmc:/)", topCard.x + 48.f, topCard.y + 28.f, 16, kWhite, true);
+    r.text(L("Penyimpanan microSD (sdmc:/)",
+             "microSD Storage (sdmc:/)"), topCard.x + 48.f, topCard.y + 28.f, 16, kWhite, true);
 
     double totalGB = ctx.status.sdTotalGB > 0.1 ? ctx.status.sdTotalGB : 64.0;
     double freeGB  = ctx.status.sdFreeGB >= 0.0 ? ctx.status.sdFreeGB : 0.0;
     double usedGB  = std::max(0.0, totalGB - freeGB);
     char sdSub[128];
-    std::snprintf(sdSub, sizeof(sdSub), "%.1f GB / %.1f GB terpakai  \xE2\x80\xA2  %.1f GB tersedia",
+    std::snprintf(sdSub, sizeof(sdSub), L("%.1f GB / %.1f GB terpakai  \xE2\x80\xA2  %.1f GB tersedia",
+                                          "%.1f GB / %.1f GB used  \xE2\x80\xA2  %.1f GB available"),
                   usedGB, totalGB, freeGB);
     r.text(sdSub, topCard.x + 22.f, topCard.y + 54.f, 13, kMuted);
 
@@ -1494,11 +1539,11 @@ void SettingsScreen::drawStorage(Renderer& r, const DashCtx& ctx) {
     // 3 size badges below bar
     float bx = topCard.x + 22.f;
     const float by = topCard.y + 106.f;
-    SDL_FRect p1 = ui::drawBadgePill(r, bx, by, "Aset BYOA: " + fmtBytesHuman(byoaBytes_),
+    SDL_FRect p1 = ui::drawBadgePill(r, bx, by, L("Aset BYOA: ", "BYOA assets: ") + fmtBytesHuman(byoaBytes_),
                                      ui::BadgeTone::Neutral, ctx.settings.theme, 12, false,
                                      &ctx.icons, Icon::Folder);
     bx += p1.w + 10.f;
-    SDL_FRect p2 = ui::drawBadgePill(r, bx, by, "Save & Backup: " + fmtBytesHuman(saveBytes_),
+    SDL_FRect p2 = ui::drawBadgePill(r, bx, by, L("Save & Backup: ", "Saves & Backup: ") + fmtBytesHuman(saveBytes_),
                                      ui::BadgeTone::Neutral, ctx.settings.theme, 12, false,
                                      &ctx.icons, Icon::SdCard);
     bx += p2.w + 10.f;
@@ -1515,9 +1560,9 @@ void SettingsScreen::drawStorage(Renderer& r, const DashCtx& ctx) {
         std::string path;
     };
     const PathRow rows[3] = {
-        {"Direktori Aset BYOA", ctx.settings.byoaDir},
-        {"Direktori Loader ASI", ctx.settings.asiDir},
-        {"Folder Save & Profil", ctx.settings.byoaDir + "/user"},
+        {L("Direktori Aset BYOA", "BYOA Assets Folder"), ctx.settings.byoaDir},
+        {L("Direktori Loader ASI", "ASI Loader Folder"), ctx.settings.asiDir},
+        {L("Folder Save & Profil", "Saves & Profile Folder"), ctx.settings.byoaDir + "/user"},
     };
 
     float y = botCard.y + 10.f;
@@ -1539,17 +1584,18 @@ void SettingsScreen::drawStorage(Renderer& r, const DashCtx& ctx) {
         if (i == 0) {
             SDL_FRect btn{botCard.x + botCard.w - 152.f, y + 14.f, 130.f, 34.f};
             panelHits_.push_back({0, 0, btn});
-            ui::drawSecondaryButton(r, ctx, btn, "Ubah Jalur", foc, Icon::Folder, Btn::None, 8.f);
+            ui::drawSecondaryButton(r, ctx, btn, L("Ubah Jalur", "Change Path"), foc, Icon::Folder, Btn::None, 8.f);
         } else if (i == 1) {
             panelHits_.push_back({1, 0, rrc});
             ui::drawBadgePill(r, botCard.x + botCard.w - 22.f, y + rH * 0.5f,
-                              asiDetected_ ? "TERDETEKSI" : "BELUM ADA",
+                              asiDetected_ ? L("TERDETEKSI", "DETECTED") : L("BELUM ADA", "MISSING"),
                               asiDetected_ ? ui::BadgeTone::Emerald : ui::BadgeTone::Neutral,
                               ctx.settings.theme, 11, false, nullptr, Icon::Check, HAlign::Right);
         } else if (i == 2) {
             SDL_FRect btn{botCard.x + botCard.w - 178.f, y + 14.f, 156.f, 34.f};
             panelHits_.push_back({2, 0, btn});
-            ui::drawSecondaryButton(r, ctx, btn, "Cadangkan Save", foc, Icon::SdCard, Btn::None, 8.f);
+            ui::drawSecondaryButton(r, ctx, btn, L("Cadangkan Save",
+                                                   "Back Up Saves"), foc, Icon::SdCard, Btn::None, 8.f);
         }
         y += rH;
     }
@@ -1562,7 +1608,8 @@ void SettingsScreen::drawStorage(Renderer& r, const DashCtx& ctx) {
         r.fillRoundRect(autoRc, 9.f, Color(pal.accent.r, pal.accent.g, pal.accent.b, 28));
         r.strokeRoundRect(autoRc, 9.f, 1.3f, pal.accent);
     }
-    r.text("Auto-Backup Save Sebelum Launch", botCard.x + 24.f, autoRc.y + 24.f, 15, kWhite,
+    r.text(L("Auto-Backup Save Sebelum Launch",
+             "Auto-Backup Saves Before Launch"), botCard.x + 24.f, autoRc.y + 24.f, 15, kWhite,
            inPanel_ && rowFocus_ == 3);
     ui::drawToggleSwitch(r, ctx, botCard.x + botCard.w - 22.f, autoRc.y + 24.f,
                          ctx.settings.autoBackupSave);
@@ -1576,9 +1623,9 @@ void SettingsScreen::drawStorage(Renderer& r, const DashCtx& ctx) {
     panelHits_.push_back({4, 0, bRescan});
     panelHits_.push_back({4, 1, bClean});
 
-    ui::drawPrimaryButton(r, ctx, bRescan, "Pindai Ulang BYOA",
+    ui::drawPrimaryButton(r, ctx, bRescan, L("Pindai Ulang BYOA", "Rescan BYOA"),
                           inPanel_ && rowFocus_ == 4 && colFocus_ == 0, Icon::Count, Btn::X, 10.f);
-    ui::drawSecondaryButton(r, ctx, bClean, "Bersihkan Cache",
+    ui::drawSecondaryButton(r, ctx, bClean, L("Bersihkan Cache", "Clear Cache"),
                             inPanel_ && rowFocus_ == 4 && colFocus_ == 1, Icon::Trash, Btn::None,
                             10.f);
 }
@@ -1586,7 +1633,9 @@ void SettingsScreen::drawStorage(Renderer& r, const DashCtx& ctx) {
 // ---------------------------------------------------------------- Submenu 5: Pembaruan Otomatis
 
 void SettingsScreen::drawOta(Renderer& r, const DashCtx& ctx) {
-    drawPanelHeader(r, "Pembaruan Otomatis", "", "SHA-256 Verified  \xE2\x80\xA2  Strictly BYOA");
+    drawPanelHeader(r, L("Pembaruan Otomatis",
+                         "Automatic Updates"), "", L("Verifikasi SHA-256  \xE2\x80\xA2  Strictly BYOA",
+                         "SHA-256 Verified  \xE2\x80\xA2  Strictly BYOA"));
     const ThemePalette& pal = themePalette(ctx.settings.theme);
 
     UpdateProgress prog;
@@ -1617,11 +1666,13 @@ void SettingsScreen::drawOta(Renderer& r, const DashCtx& ctx) {
         }
         float cy = rrc.y + 24.f;
         if (i == 0) {
-            r.text("Cek Pembaruan Otomatis", ctrlCard.x + 22.f, cy, 15, kWhite, foc);
+            r.text(L("Cek Pembaruan Otomatis",
+                     "Check for Updates Automatically"), ctrlCard.x + 22.f, cy, 15, kWhite, foc);
             ui::drawToggleSwitch(r, ctx, ctrlCard.x + ctrlCard.w - 22.f, cy, ctx.settings.autoCheckOta);
         } else {
-            r.text("Saluran Rilis", ctrlCard.x + 22.f, cy, 15, kWhite, foc);
-            r.text(ctx.settings.releaseChannelBeta ? "Beta (Aktif)  >" : "Stabil (Aktif)  >",
+            r.text(L("Saluran Rilis", "Release Channel"), ctrlCard.x + 22.f, cy, 15, kWhite, foc);
+            r.text(ctx.settings.releaseChannelBeta ? L("Beta (Aktif)  >", "Beta (Active)  >") : L("Stabil (Aktif)  >",
+                                                                           "Stable (Active)  >"),
                    ctrlCard.x + ctrlCard.w - 22.f, cy, 15, kMuted, false, HAlign::Right);
         }
     }
@@ -1644,9 +1695,10 @@ void SettingsScreen::drawOta(Renderer& r, const DashCtx& ctx) {
     r.strokeRoundRect(badgeBox, 13.f, 1.f, pal.accentSoft.withAlpha(0.65f));
     r.text(mono, badgeBox.x + 26.f, badgeBox.y + 26.f, 17, kWhite, true, HAlign::Center);
 
-    std::string featTitle = "Memuat Manifest Rilis GitHub...";
-    std::string featSub   = "Tekan Cek Ulang untuk menyegarkan status komponen.";
-    std::string primaryBtnLbl = "Cek Sekarang";
+    std::string featTitle = L("Memuat Manifest Rilis GitHub...", "Loading GitHub Release Manifest...");
+    std::string featSub   = L("Tekan Cek Ulang untuk menyegarkan status komponen.",
+                              "Press Check Again to refresh component status.");
+    std::string primaryBtnLbl = L("Cek Sekarang", "Check Now");
     bool primaryActionable = true;
 
     if (sel) {
@@ -1667,28 +1719,33 @@ void SettingsScreen::drawOta(Renderer& r, const DashCtx& ctx) {
         // Fixed per-component status summary (never misleads when item is NotInstalled / BELUM ADA!)
         switch (sel->state) {
             case UpdateItemState::UpdateAvailable:
-                featSub = "Pembaruan tersedia  \xE2\x80\xA2  Paket BYOA-safe: " +
+                featSub = L("Pembaruan tersedia  \xE2\x80\xA2  Paket BYOA-safe: ",
+                            "Update available  \xE2\x80\xA2  BYOA-safe package: ") +
                           (pkgNames.empty() ? std::string(".nro") : pkgNames);
-                primaryBtnLbl = "Perbarui Sekarang";
+                primaryBtnLbl = L("Perbarui Sekarang", "Update Now");
                 break;
             case UpdateItemState::NotInstalled:
-                featSub = "Belum terpasang di SD  \xE2\x80\xA2  Paket BYOA-safe: " +
+                featSub = L("Belum terpasang di SD  \xE2\x80\xA2  Paket BYOA-safe: ",
+                            "Not installed on SD  \xE2\x80\xA2  BYOA-safe package: ") +
                           (pkgNames.empty() ? std::string(".nro") : pkgNames);
-                primaryBtnLbl = "Pasang Sekarang";
+                primaryBtnLbl = L("Pasang Sekarang", "Install Now");
                 break;
             case UpdateItemState::RestartRequired:
-                featSub = "Biner GantonLauncher baru siap dimuat ulang.";
-                primaryBtnLbl = "Muat Ulang Hub";
+                featSub = L("Biner GantonLauncher baru siap dimuat ulang.",
+                            "The new GantonLauncher binary is ready to load.");
+                primaryBtnLbl = L("Muat Ulang Hub", "Restart Hub");
                 break;
             case UpdateItemState::UpToDate:
-                featSub = "Terpasang v" + stripV(sel->localVersion) +
-                          " (Sudah versi terbaru)  \xE2\x80\xA2  BYOA-safe";
-                primaryBtnLbl = "Sudah Versi Terbaru";
+                featSub = L("Terpasang v", "Installed v") + stripV(sel->localVersion) +
+                          L(" (Sudah versi terbaru)  \xE2\x80\xA2  BYOA-safe",
+                            " (Up to date)  \xE2\x80\xA2  BYOA-safe");
+                primaryBtnLbl = L("Sudah Versi Terbaru", "Up to Date");
                 primaryActionable = false;
                 break;
             case UpdateItemState::NoRelease:
-                featSub = "Slot ini belum memiliki rilis biner publik (Segera Hadir).";
-                primaryBtnLbl = "Segera Hadir";
+                featSub = L("Slot ini belum memiliki rilis biner publik (Segera Hadir).",
+                            "This slot has no public binary release yet (Coming Soon).");
+                primaryBtnLbl = L("Segera Hadir", "Coming Soon");
                 primaryActionable = false;
                 break;
         }
@@ -1704,15 +1761,16 @@ void SettingsScreen::drawOta(Renderer& r, const DashCtx& ctx) {
 
         if (prog.phase == UpdatePhase::Error) {
             r.fillRoundRect(pBar, 6.f, kRed.withAlpha(0.75f));
-            std::string errLine = "Gagal memeriksa/mengunduh OTA: " +
-                                  (prog.detail.empty() ? std::string("Periksa koneksi Wi-Fi / DNS")
+            std::string errLine = L("Gagal memeriksa/mengunduh OTA: ", "Update check/download failed: ") +
+                                  (prog.detail.empty() ? std::string(L("Periksa koneksi Wi-Fi / DNS",
+                                                                       "Check your Wi-Fi / DNS connection"))
                                                        : prog.detail);
             r.textFit(errLine, pBar.x, pBar.y + 26.f, 13, kRed, pBar.w, true);
         } else if (prog.phase == UpdatePhase::Downloading && prog.bytesTotal > 0) {
             float frac = (float)std::max(0.02, std::min(1.0, (double)prog.bytesNow / (double)prog.bytesTotal));
             r.fillRoundRect({pBar.x, pBar.y, pBar.w * frac, pBar.h}, 6.f, pal.accent);
             char dlBuf[128];
-            std::snprintf(dlBuf, sizeof(dlBuf), "Mengunduh %s (%s / %s)  %s",
+            std::snprintf(dlBuf, sizeof(dlBuf), L("Mengunduh %s (%s / %s)  %s", "Downloading %s (%s / %s)  %s"),
                           prog.currentFile.c_str(), fmtBytesHuman(prog.bytesNow).c_str(),
                           fmtBytesHuman(prog.bytesTotal).c_str(), fmtSpeed(prog.speedBps).c_str());
             r.textFit(dlBuf, pBar.x, pBar.y + 26.f, 13, pal.accentSoft, pBar.w, true);
@@ -1722,14 +1780,16 @@ void SettingsScreen::drawOta(Renderer& r, const DashCtx& ctx) {
             r.fillRoundRect({pBar.x + (pBar.w - seg) * pos, pBar.y, seg, pBar.h}, 6.f,
                             prog.phase == UpdatePhase::Verifying ? kAmber : pal.accent);
             const char* ptxt = (prog.phase == UpdatePhase::Verifying)
-                                   ? "Memverifikasi SHA-256 & menerapkan pembaruan atomik..."
-                                   : "Menghubungi GitHub Releases...";
+                                   ? L("Memverifikasi SHA-256 & menerapkan pembaruan atomik...",
+                                       "Verifying SHA-256 & applying the update atomically...")
+                                   : L("Menghubungi GitHub Releases...", "Contacting GitHub Releases...");
             r.text(ptxt, pBar.x, pBar.y + 26.f, 13, kWhite, true);
         }
     } else {
         std::string notes = (sel && !sel->changelog.empty())
                                 ? ("\xE2\x80\xA2  " + sel->changelog)
-                                : "\xE2\x80\xA2  Pembaruan diverifikasi wajib dengan SHA-256 sebelum mengganti file .nro di kartu SD.";
+                                : L("\xE2\x80\xA2  Pembaruan diverifikasi wajib dengan SHA-256 sebelum mengganti file .nro di kartu SD.",
+                                    "\xE2\x80\xA2  Every update must pass SHA-256 verification before replacing a .nro on the SD card.");
         drawWrappedLines(r, notes, featCard.x + 22.f, featCard.y + 92.f, 21.f, 13,
                          kWhite.withAlpha(0.88f), featCard.w - 44.f, 2);
     }
@@ -1749,18 +1809,19 @@ void SettingsScreen::drawOta(Renderer& r, const DashCtx& ctx) {
                                 inPanel_ && rowFocus_ == 2 && colFocus_ == 0, Icon::Check,
                                 Btn::None, 9.f);
     }
-    ui::drawSecondaryButton(r, ctx, bCheck, "Cek Ulang",
+    ui::drawSecondaryButton(r, ctx, bCheck, L("Cek Ulang", "Check Again"),
                             inPanel_ && rowFocus_ == 2 && colFocus_ == 1, Icon::Count, Btn::None,
                             9.f);
 
     // 3. Komponen Lainnya List
-    r.text("Komponen Lainnya", kPanelX, 452.f, 13, kMuted, true);
+    r.text(L("Komponen Lainnya", "Other Components"), kPanelX, 452.f, 13, kMuted, true);
 
     const SDL_FRect listCard{kPanelX, 468.f, kPanelW, 184.f};
     ui::drawGlassCard(r, ctx, listCard, 12.f);
 
     if (items.empty()) {
-        r.text("Memuat daftar komponen dari manifest...", listCard.x + 22.f,
+        r.text(L("Memuat daftar komponen dari manifest...",
+                 "Loading the component list from the manifest..."), listCard.x + 22.f,
                listCard.y + listCard.h * 0.5f, 14, kMuted);
     } else {
         const float rH = listCard.h / (float)std::max<size_t>(1, std::min<size_t>(4, items.size()));
@@ -1791,7 +1852,7 @@ void SettingsScreen::drawOta(Renderer& r, const DashCtx& ctx) {
             else if (!it.localVersion.empty()) name += " (v" + stripV(it.localVersion) + ")";
             r.textFit(name, listCard.x + 22.f, cy, 14, kWhite, 620.f, activeComp || foc);
 
-            const char* bTxt = "SEGERA HADIR";
+            const char* bTxt = L("SEGERA HADIR", "COMING SOON");
             ui::BadgeTone bTone = ui::BadgeTone::Amber;
             switch (it.state) {
                 case UpdateItemState::UpdateAvailable:
@@ -1799,19 +1860,19 @@ void SettingsScreen::drawOta(Renderer& r, const DashCtx& ctx) {
                     bTone = ui::BadgeTone::SolidEmerald;
                     break;
                 case UpdateItemState::RestartRequired:
-                    bTxt = "SIAP RESTART";
+                    bTxt = L("SIAP RESTART", "RESTART READY");
                     bTone = ui::BadgeTone::Amber;
                     break;
                 case UpdateItemState::UpToDate:
-                    bTxt = "TERBARU";
+                    bTxt = L("TERBARU", "UP TO DATE");
                     bTone = ui::BadgeTone::Emerald;
                     break;
                 case UpdateItemState::NotInstalled:
-                    bTxt = "BELUM ADA";
+                    bTxt = L("BELUM ADA", "MISSING");
                     bTone = ui::BadgeTone::Amber;
                     break;
                 case UpdateItemState::NoRelease:
-                    bTxt = "SEGERA HADIR";
+                    bTxt = L("SEGERA HADIR", "COMING SOON");
                     bTone = ui::BadgeTone::Neutral;
                     break;
             }
@@ -1828,8 +1889,10 @@ void SettingsScreen::drawDataLog(Renderer& r, const DashCtx& ctx) {
     int idx = std::max(0, std::min(slotGame_, (int)ctx.games.count() - 1));
     const GameDef& d = ctx.games.def((size_t)idx);
     const GameState& st = ctx.games.state((size_t)idx);
+    const std::string installDir = ctx.games.activeDir((size_t)idx);
+    const std::string& mainNro = ctx.games.mainNro((size_t)idx);
 
-    drawPanelHeader(r, "Data & Log", d.installDir);
+    drawPanelHeader(r, L("Data & Log", "Data & Logs"), installDir);
     drawGameSlotSwitcher(r, ctx, ctx.games);
 
     // Left Card: Kesehatan Folder BYOA (exact match to Mockup #4)
@@ -1837,8 +1900,8 @@ void SettingsScreen::drawDataLog(Renderer& r, const DashCtx& ctx) {
     ui::drawGlassCard(r, ctx, leftCard, 14.f);
 
     r.texture(ctx.icons.get(Icon::Folder), {leftCard.x + 20.f, leftCard.y + 18.f, 20.f, 20.f}, kMuted);
-    r.text("Kesehatan Folder BYOA", leftCard.x + 48.f, leftCard.y + 28.f, 16, kWhite, true);
-    r.textFit(d.installDir, leftCard.x + 20.f, leftCard.y + 52.f, 13, kMuted, leftCard.w - 40.f);
+    r.text(L("Kesehatan Folder BYOA", "BYOA Folder Health"), leftCard.x + 48.f, leftCard.y + 28.f, 16, kWhite, true);
+    r.textFit(installDir, leftCard.x + 20.f, leftCard.y + 52.f, 13, kMuted, leftCard.w - 40.f);
 
     float ry = leftCard.y + 82.f;
     const float rStride = 36.f;
@@ -1855,28 +1918,23 @@ void SettingsScreen::drawDataLog(Renderer& r, const DashCtx& ctx) {
         ry += rStride;
     };
 
-    auto baseName = [](const std::string& p) {
-        size_t s = p.find_last_of('/');
-        return s == std::string::npos ? p : p.substr(s + 1);
-    };
-
-    drawHealthItem(baseName(d.vanillaNro),
-                   st.vanillaPresent ? "OK" : (d.futureSlot ? "SEGERA" : "HILANG"),
+    drawHealthItem(mainNro.empty() ? std::string(".nro") : fileNameOf(mainNro),
+                   st.vanillaPresent ? "OK" : (d.futureSlot ? L("SEGERA", "SOON") : L("HILANG", "MISSING")),
                    st.vanillaPresent ? ui::BadgeTone::Emerald
                                      : (d.futureSlot ? ui::BadgeTone::Neutral : ui::BadgeTone::Red),
                    st.vanillaPresent);
 
     if (ctx.games.hasModMode((size_t)idx)) {
-        drawHealthItem("CarlNX-ASI.nro", st.moddedPresent ? "OK" : "OPSIONAL",
+        drawHealthItem("CarlNX-ASI.nro", st.moddedPresent ? "OK" : L("OPSIONAL", "OPTIONAL"),
                        st.moddedPresent ? ui::BadgeTone::Emerald : ui::BadgeTone::Neutral,
                        st.moddedPresent);
-        drawHealthItem("gta_sa.elf.symbols.txt", st.symbolsPresent ? "OK" : "OPSIONAL",
+        drawHealthItem("gta_sa.elf.symbols.txt", st.symbolsPresent ? "OK" : L("OPSIONAL", "OPTIONAL"),
                        st.symbolsPresent ? ui::BadgeTone::Emerald : ui::BadgeTone::Neutral,
                        st.symbolsPresent);
     }
 
     for (const DirCheck& dc : st.dirs) {
-        drawHealthItem(dc.name, dc.ok ? "OK" : (dc.informational ? "OPSIONAL" : "HILANG"),
+        drawHealthItem(dc.name, dc.ok ? "OK" : (dc.informational ? L("OPSIONAL", "OPTIONAL") : L("HILANG", "MISSING")),
                        dc.ok ? ui::BadgeTone::Emerald
                              : (dc.informational ? ui::BadgeTone::Neutral : ui::BadgeTone::Red),
                        dc.ok);
@@ -1884,7 +1942,7 @@ void SettingsScreen::drawDataLog(Renderer& r, const DashCtx& ctx) {
 
     SDL_FRect bRescan{leftCard.x + 20.f, leftCard.y + leftCard.h - 56.f, leftCard.w - 40.f, 40.f};
     panelHits_.push_back({0, 0, bRescan});
-    ui::drawSecondaryButton(r, ctx, bRescan, "Pindai Ulang", inPanel_ && colFocus_ == 0,
+    ui::drawSecondaryButton(r, ctx, bRescan, L("Pindai Ulang", "Rescan"), inPanel_ && colFocus_ == 0,
                             Icon::Count, Btn::X, 9.f);
 
     // Right Card: carlnx.log (baris terakhir) + Ekspor ke Downloads & Salin Ringkasan
@@ -1893,8 +1951,8 @@ void SettingsScreen::drawDataLog(Renderer& r, const DashCtx& ctx) {
     ui::drawGlassCard(r, ctx, rightCard, 14.f);
 
     r.texture(ctx.icons.get(Icon::Log), {rightCard.x + 20.f, rightCard.y + 18.f, 20.f, 20.f}, kMuted);
-    std::string logTitle = d.logFile.empty() ? "Log Sesi (Tidak Tersedia)"
-                                             : (baseName(d.logFile) + " (baris terakhir)");
+    std::string logTitle = d.logFile.empty() ? L("Log Sesi (Tidak Tersedia)", "Session Log (Not Available)")
+                                             : (fileNameOf(d.logFile) + L(" (baris terakhir)", " (last lines)"));
     r.textFit(logTitle, rightCard.x + 48.f, rightCard.y + 28.f, 16, kWhite, rightCard.w - 68.f, true);
 
     const SDL_FRect termBox{rightCard.x + 18.f, rightCard.y + 52.f, rightCard.w - 36.f, 372.f};
@@ -1904,11 +1962,13 @@ void SettingsScreen::drawDataLog(Renderer& r, const DashCtx& ctx) {
     {
         ui::ScopedClip logClip(r, {termBox.x + 8.f, termBox.y + 8.f, termBox.w - 16.f, termBox.h - 16.f});
         if (d.logFile.empty()) {
-            r.text("Slot game ini tidak memakai file log diagnostik.",
+            r.text(L("Slot game ini tidak memakai file log diagnostik.",
+                     "This game slot does not use a diagnostic log file."),
                    termBox.x + termBox.w * 0.5f, termBox.y + termBox.h * 0.5f, 13, kMuted, false,
                    HAlign::Center);
         } else if (logLines_.empty()) {
-            r.text("Log belum ditemukan di kartu SD.", termBox.x + termBox.w * 0.5f,
+            r.text(L("Log belum ditemukan di kartu SD.",
+                     "No log found on the SD card yet."), termBox.x + termBox.w * 0.5f,
                    termBox.y + termBox.h * 0.46f, 14, kWhite, true, HAlign::Center);
             r.textFit(d.logFile, termBox.x + termBox.w * 0.5f, termBox.y + termBox.h * 0.55f, 12,
                       kMuted, termBox.w - 32.f, false, HAlign::Center);
@@ -1940,9 +2000,10 @@ void SettingsScreen::drawDataLog(Renderer& r, const DashCtx& ctx) {
     panelHits_.push_back({0, 1, bExport});
     panelHits_.push_back({0, 2, bCopy});
 
-    ui::drawPrimaryButton(r, ctx, bExport, "Ekspor ke Downloads", inPanel_ && colFocus_ == 1,
+    ui::drawPrimaryButton(r, ctx, bExport, L("Ekspor ke Downloads",
+                                             "Export to Downloads"), inPanel_ && colFocus_ == 1,
                           Icon::Download, Btn::None, 9.f);
-    ui::drawSecondaryButton(r, ctx, bCopy, "Salin Ringkasan", inPanel_ && colFocus_ == 2,
+    ui::drawSecondaryButton(r, ctx, bCopy, L("Salin Ringkasan", "Save Summary"), inPanel_ && colFocus_ == 2,
                             Icon::Log, Btn::None, 9.f);
 }
 
@@ -1952,7 +2013,7 @@ void SettingsScreen::drawAsi(Renderer& r, const DashCtx& ctx) {
     const std::string asiPath =
         (ctx.settings.asiDir.empty() ? std::string(Settings::kDefaultAsiDir) : ctx.settings.asiDir) +
         "/";
-    drawPanelHeader(r, "Mode Mod (ASI)", asiPath);
+    drawPanelHeader(r, L("Mode Mod (ASI)", "Mod Mode (ASI)"), asiPath);
     drawGameSlotSwitcher(r, ctx, ctx.games);
 
     const ThemePalette& pal = themePalette(ctx.settings.theme);
@@ -1969,11 +2030,12 @@ void SettingsScreen::drawAsi(Renderer& r, const DashCtx& ctx) {
             ? ctx.games.state((size_t)carlIdx).resolvedModdedNro
             : (asiPath + "CarlNX-ASI.nro");
 
-    r.text(isCarl ? "Aktifkan Loader ASI (CarlNX-ASI.nro)"
-                  : "Loader ASI Belum Tersedia untuk Game Ini",
+    r.text(isCarl ? L("Aktifkan Loader ASI (CarlNX-ASI.nro)", "Enable ASI Loader (CarlNX-ASI.nro)")
+                  : L("Loader ASI Belum Tersedia untuk Game Ini", "ASI Loader Not Available for This Game"),
            topCard.x + 24.f, topCard.y + 28.f, 16, kWhite, true);
-    r.textFit(isCarl ? ("Muat binary & skrip .asi dari " + resolvedAsi)
-                     : "Dukungan loader plugin .asi saat ini khusus untuk CarlNX.",
+    r.textFit(isCarl ? (L("Muat binary & skrip .asi dari ", "Loads the binary & .asi scripts from ") + resolvedAsi)
+                     : L("Dukungan loader plugin .asi saat ini khusus untuk CarlNX.",
+                         ".asi plugin support is currently limited to CarlNX."),
               topCard.x + 24.f, topCard.y + 54.f, 13, kMuted, topCard.w - 110.f);
     ui::drawToggleSwitch(r, ctx, topCard.x + topCard.w - 24.f, topCard.y + 42.f,
                          isCarl && ctx.settings.carlnxModded);
@@ -1987,7 +2049,8 @@ void SettingsScreen::drawAsi(Renderer& r, const DashCtx& ctx) {
         if (s.enabled) ++activeCnt;
     }
     char headBuf[96];
-    std::snprintf(headBuf, sizeof(headBuf), "Daftar Skrip Terpasang (%d Aktif)", activeCnt);
+    std::snprintf(headBuf, sizeof(headBuf), L("Daftar Skrip Terpasang (%d Aktif)",
+                                              "Installed Scripts (%d Active)"), activeCnt);
     r.texture(ctx.icons.get(Icon::Folder), {botCard.x + 22.f, botCard.y + 18.f, 20.f, 20.f}, kMuted);
     r.text(headBuf, botCard.x + 50.f, botCard.y + 28.f, 16, kWhite, true);
 
@@ -1996,12 +2059,15 @@ void SettingsScreen::drawAsi(Renderer& r, const DashCtx& ctx) {
     {
         ui::ScopedClip listClip(r, {botCard.x + 6.f, listTop, botCard.w - 12.f, listH});
         if (!isCarl) {
-            r.text("Gunakan tombol L / R untuk kembali ke slot CarlNX (1/3).",
+            r.text(L("Gunakan tombol L / R untuk kembali ke slot CarlNX.",
+                     "Use L / R to go back to the CarlNX slot."),
                    botCard.x + 24.f, listTop + 42.f, 14, kMuted);
         } else if (asiScripts_.empty()) {
-            r.text("Belum ada file skrip .asi di " + asiPath, botCard.x + 24.f, listTop + 36.f, 15,
+            r.text(L("Belum ada file skrip .asi di ",
+                     "No .asi script files yet in ") + asiPath, botCard.x + 24.f, listTop + 36.f, 15,
                    kWhite, true);
-            r.text("Taruh plugin .asi ARM64 CarlNX-Mods Anda di folder tersebut lalu tekan Pindai.",
+            r.text(L("Taruh plugin .asi ARM64 CarlNX-Mods Anda di folder tersebut lalu tekan Pindai.",
+                     "Put your ARM64 CarlNX-Mods .asi plugins in that folder, then press Scan."),
                    botCard.x + 24.f, listTop + 64.f, 13, kMuted);
         } else {
             const int vis = 4;
@@ -2040,7 +2106,8 @@ void SettingsScreen::drawAsi(Renderer& r, const DashCtx& ctx) {
     r.fillRoundRect(warnStrip, 8.f, Color(58, 40, 14, 204));
     r.strokeRoundRect(warnStrip, 8.f, 1.f, kAmber.withAlpha(0.45f));
     r.texture(ctx.icons.get(Icon::Warn), {warnStrip.x + 14.f, warnStrip.y + 10.f, 18.f, 18.f}, kAmber);
-    r.textFit("Catatan: Mod .asi dapat memengaruhi kestabilan game atau format save. Cadangkan save sebelum mengaktifkan mod baru.",
+    r.textFit(L("Catatan: Mod .asi dapat memengaruhi kestabilan game atau format save. Cadangkan save sebelum mengaktifkan mod baru.",
+                "Note: .asi mods can affect game stability or save formats. Back up your saves before enabling a new mod."),
               warnStrip.x + 40.f, warnStrip.y + 19.f, 13, Color(253, 212, 128, 255),
               warnStrip.w - 52.f, true);
 
@@ -2052,10 +2119,10 @@ void SettingsScreen::drawAsi(Renderer& r, const DashCtx& ctx) {
     panelHits_.push_back({btnRowIdx, 0, bScan});
     panelHits_.push_back({btnRowIdx, 1, bOff});
 
-    ui::drawPrimaryButton(r, ctx, bScan, "Pindai Folder CarlNX-ASI/",
+    ui::drawPrimaryButton(r, ctx, bScan, L("Pindai Folder CarlNX-ASI/", "Scan CarlNX-ASI/ Folder"),
                           inPanel_ && rowFocus_ == btnRowIdx && colFocus_ == 0,
                           Icon::Count, Btn::X, 10.f);
-    ui::drawSecondaryButton(r, ctx, bOff, "Nonaktifkan Semua",
+    ui::drawSecondaryButton(r, ctx, bOff, L("Nonaktifkan Semua", "Disable All"),
                             inPanel_ && rowFocus_ == btnRowIdx && colFocus_ == 1,
                             Icon::Count, Btn::None, 10.f);
 }
@@ -2063,13 +2130,13 @@ void SettingsScreen::drawAsi(Renderer& r, const DashCtx& ctx) {
 // ---------------------------------------------------------------- Submenu 8: Tentang & Lisensi
 
 void SettingsScreen::drawAbout(Renderer& r, const DashCtx& ctx) {
-    drawPanelHeader(r, "Tentang & Lisensi",
+    drawPanelHeader(r, L("Tentang & Lisensi", "About & License"),
                     "GantonLauncher v" GL_VERSION_STR "  \xE2\x80\xA2  GNU GPL-3.0-or-later  \xE2\x80\xA2  Strictly BYOA");
 
     const ThemePalette& pal = themePalette(ctx.settings.theme);
 
     // Top-right 3-pill switcher: Info & Lisensi | Discord | Donasi Tako
-    static const char* const kTabs[3] = {"Info & Lisensi", "Discord QR", "Donasi Tako"};
+    const char* const kTabs[3] = {L("Info & Lisensi", "Info & License"), "Discord QR", L("Donasi Tako", "Tako Donation")};
     float tx = kPanelRight;
     for (int i = 2; i >= 0; --i) {
         float w = (float)r.textWidth(kTabs[i], 13, i == aboutView_) + 28.f;
@@ -2093,9 +2160,11 @@ void SettingsScreen::drawAbout(Renderer& r, const DashCtx& ctx) {
         ui::drawBadgePill(r, c1.x + c1.w - 22.f, c1.y + 30.f, "GPL-3.0-or-later",
                           ui::BadgeTone::Emerald, ctx.settings.theme, 12, false, nullptr,
                           Icon::Check, HAlign::Right);
-        r.text("Pengembang Utama: Holymagi (Project Ganton \xE2\x80\x94 CarlNX, Super3DX+NX, GantonLauncher)",
+        r.text(L("Pengembang Utama: Holymagi (Project Ganton \xE2\x80\x94 CarlNX, Super3DX+NX, GantonLauncher)",
+                 "Lead Developer: Holymagi (Project Ganton \xE2\x80\x94 CarlNX, Super3DX+NX, GantonLauncher)"),
                c1.x + 24.f, c1.y + 62.f, 14, pal.accentSoft, true);
-        r.text("Kebijakan Strictly BYOA: 100% bebas aset game berhak cipta, ROM, NSP, maupun kunci enkripsi.",
+        r.text(L("Kebijakan Strictly BYOA: 100% bebas aset game berhak cipta, ROM, NSP, maupun kunci enkripsi.",
+                 "Strictly BYOA policy: 100% free of copyrighted game assets, ROMs, NSPs and encryption keys."),
                c1.x + 24.f, c1.y + 90.f, 13, kMuted);
         r.text("Toolchain: devkitPro (devkitA64, libnx), SDL2, SDL2_ttf, SDL2_image, SDL2_mixer, libcurl, mbedTLS, Jansson.",
                c1.x + 24.f, c1.y + 114.f, 12, kDim);
@@ -2105,21 +2174,26 @@ void SettingsScreen::drawAbout(Renderer& r, const DashCtx& ctx) {
         r.fillRoundRect(scam, 14.f, Color(72, 18, 24, 215));
         r.strokeRoundRect(scam, 14.f, 1.6f, kRed.withAlpha(0.85f));
         r.texture(ctx.icons.get(Icon::Warn), {scam.x + 22.f, scam.y + 20.f, 20.f, 20.f}, kAmber);
-        r.text("PERINGATAN RESMI ANTI-PENIPUAN (ANTI-SCAM NOTICE)", scam.x + 50.f, scam.y + 30.f,
+        r.text(L("PERINGATAN RESMI ANTI-PENIPUAN (ANTI-SCAM NOTICE)",
+                 "OFFICIAL ANTI-SCAM NOTICE"), scam.x + 50.f, scam.y + 30.f,
                14, kAmber, true);
         r.text("CARLNX & GANTONLAUNCHER ARE 100% FREE AND NOT FOR SALE.",
                scam.x + 24.f, scam.y + 68.f, 17, kWhite, true);
         r.text("IF YOU PAID FOR THIS PORT OR SD CARD PACK, YOU GOT SCAMMED.",
                scam.x + 24.f, scam.y + 96.f, 16, Color(255, 200, 205, 255), true);
-        r.text("Seluruh rilis resmi Ganton Project dibagikan 100% gratis & open-source di GitHub Holymagi.",
+        r.text(L("Seluruh rilis resmi Ganton Project dibagikan 100% gratis & open-source di GitHub Holymagi.",
+                 "Every official Ganton Project release is 100% free & open-source on Holymagi's GitHub."),
                scam.x + 24.f, scam.y + 134.f, 13, kWhite.withAlpha(0.88f));
 
         const SDL_FRect hintCard{kPanelX, 494.f, kPanelW, 114.f};
         ui::drawGlassCard(r, ctx, hintCard, 14.f);
-        r.text("Komunitas & Dukungan Sukarela", hintCard.x + 24.f, hintCard.y + 32.f, 16, kWhite, true);
-        r.text("Tekan tombol L / R (atau A) untuk menampilkan kode QR Discord resmi Project Ganton & Tako.",
+        r.text(L("Komunitas & Dukungan Sukarela",
+                 "Community & Voluntary Support"), hintCard.x + 24.f, hintCard.y + 32.f, 16, kWhite, true);
+        r.text(L("Tekan tombol L / R (atau A) untuk menampilkan kode QR Discord resmi Project Ganton & Tako.",
+                 "Press L / R (or A) to show the official Project Ganton Discord and Tako QR codes."),
                hintCard.x + 24.f, hintCard.y + 62.f, 14, kMuted);
-        r.text("Kode sumber resmi: https://github.com/Holymagi/GantonLauncher",
+        r.text(L("Kode sumber resmi: https://github.com/Holymagi/GantonLauncher",
+                 "Official source code: https://github.com/Holymagi/GantonLauncher"),
                hintCard.x + 24.f, hintCard.y + 88.f, 13, pal.accentSoft);
     } else {
         // View 1 (Discord QR) or View 2 (Donasi Tako QR)
@@ -2140,9 +2214,12 @@ void SettingsScreen::drawAbout(Renderer& r, const DashCtx& ctx) {
             r.text("QR PNG", wBox.x + whiteSz * 0.5f, wBox.y + whiteSz * 0.5f, 16,
                    Color(20, 20, 20, 255), true, HAlign::Center);
         }
-        r.text("Pindai dengan Kamera HP", qrCard.x + qrCard.w * 0.5f, wBox.y + whiteSz + 42.f, 15,
+        r.text(L("Pindai dengan Kamera HP",
+                 "Scan with Your Phone Camera"), qrCard.x + qrCard.w * 0.5f, wBox.y + whiteSz + 42.f, 15,
                pal.accentSoft, true, HAlign::Center);
-        r.text(isDiscord ? "Discord Resmi Project Ganton" : "Dukungan Kopi via Tako",
+        r.text(isDiscord ? L("Discord Resmi Project Ganton",
+                             "Official Project Ganton Discord") : L("Dukungan Kopi via Tako",
+                                                              "Buy a Coffee via Tako"),
                qrCard.x + qrCard.w * 0.5f, wBox.y + whiteSz + 72.f, 13, kMuted, false,
                HAlign::Center);
 
@@ -2150,41 +2227,48 @@ void SettingsScreen::drawAbout(Renderer& r, const DashCtx& ctx) {
         ui::drawGlassCard(r, ctx, infoCard, 14.f);
 
         if (isDiscord) {
-            r.text("Gabung Komunitas Resmi Project Ganton", infoCard.x + 24.f, infoCard.y + 38.f,
+            r.text(L("Gabung Komunitas Resmi Project Ganton",
+                     "Join the Official Project Ganton Community"), infoCard.x + 24.f, infoCard.y + 38.f,
                    20, kWhite, true);
             drawWrappedLines(
                 r,
-                "Diskusikan rilis terbaru CarlNX & Super3DX+NX, laporkan bug dengan 1x screenshot Cek Perangkat, bagikan mod ASI yang kompatibel, dan dapatkan bantuan langsung.",
+                L("Diskusikan rilis terbaru CarlNX & Super3DX+NX, laporkan bug dengan 1x screenshot Cek Perangkat, bagikan mod ASI yang kompatibel, dan dapatkan bantuan langsung.",
+                  "Discuss the latest CarlNX & Super3DX+NX releases, report bugs with a single Device Check screenshot, share compatible ASI mods and get direct help."),
                 infoCard.x + 24.f, infoCard.y + 78.f, 24.f, 14, kMuted, infoCard.w - 48.f, 4);
 
             SDL_FRect warn{infoCard.x + 22.f, infoCard.y + 216.f, infoCard.w - 44.f, 206.f};
             r.fillRoundRect(warn, 12.f, Color(72, 18, 24, 215));
             r.strokeRoundRect(warn, 12.f, 1.5f, kRed);
-            r.text("PERINGATAN ANTI-SCAM", warn.x + 20.f, warn.y + 28.f, 14, kAmber, true);
+            r.text(L("PERINGATAN ANTI-SCAM", "ANTI-SCAM WARNING"), warn.x + 20.f, warn.y + 28.f, 14, kAmber, true);
             drawWrappedLines(
                 r,
                 "CARLNX IS FREE AND NOT FOR SALE. IF YOU PAID FOR THIS PORT, YOU GOT SCAMMED.",
                 warn.x + 20.f, warn.y + 66.f, 24.f, 16, kWhite, warn.w - 40.f, 3, true);
             drawWrappedLines(
                 r,
-                "Jangan pernah membeli paket SD card / NSP bajakan dari pelapak. Seluruh biner resmi dirilis 100% gratis di GitHub.",
+                L("Jangan pernah membeli paket SD card / NSP bajakan dari pelapak. Seluruh biner resmi dirilis 100% gratis di GitHub.",
+                  "Never buy SD card bundles or pirated NSPs from resellers. All official binaries are 100% free on GitHub."),
                 warn.x + 20.f, warn.y + 146.f, 21.f, 13, Color(255, 210, 215, 255), warn.w - 40.f, 2);
         } else {
-            r.text("Dukung Pengembangan via Tako", infoCard.x + 24.f, infoCard.y + 38.f, 20, kWhite,
+            r.text(L("Dukung Pengembangan via Tako",
+                     "Support Development via Tako"), infoCard.x + 24.f, infoCard.y + 38.f, 20, kWhite,
                    true);
             drawWrappedLines(
                 r,
-                "Pindai kode QR Tako di samping jika Anda ingin mentraktir kopi untuk mendukung riset & pengembangan port native Project Ganton ke depannya.",
+                L("Pindai kode QR Tako di samping jika Anda ingin mentraktir kopi untuk mendukung riset & pengembangan port native Project Ganton ke depannya.",
+                  "Scan the Tako QR code if you would like to buy a coffee and support future research & development of Project Ganton native ports."),
                 infoCard.x + 24.f, infoCard.y + 78.f, 24.f, 14, kMuted, infoCard.w - 48.f, 4);
 
             SDL_FRect gpl{infoCard.x + 22.f, infoCard.y + 216.f, infoCard.w - 44.f, 206.f};
             r.fillRoundRect(gpl, 12.f, Color(12, 50, 32, 200));
             r.strokeRoundRect(gpl, 12.f, 1.5f, pal.accent);
-            r.text("100% Gratis & Open-Source (GPL-3.0) \xE2\x80\x94 Sukarela", gpl.x + 20.f,
+            r.text(L("100% Gratis & Open-Source (GPL-3.0) \xE2\x80\x94 Sukarela",
+                     "100% Free & Open-Source (GPL-3.0) \xE2\x80\x94 Voluntary"), gpl.x + 20.f,
                    gpl.y + 30.f, 15, kEmeraldSoft, true);
             drawWrappedLines(
                 r,
-                "GantonLauncher & CarlNX adalah proyek 100% Gratis & Open-Source (GPL-3.0). Donasi sepenuhnya sukarela dan tidak pernah mengunci fitur, akses beta, atau rilis apa pun di balik paywall.",
+                L("GantonLauncher & CarlNX adalah proyek 100% Gratis & Open-Source (GPL-3.0). Donasi sepenuhnya sukarela dan tidak pernah mengunci fitur, akses beta, atau rilis apa pun di balik paywall.",
+                  "GantonLauncher & CarlNX are 100% Free & Open-Source (GPL-3.0). Donations are entirely voluntary and never lock features, beta access or releases behind a paywall."),
                 gpl.x + 20.f, gpl.y + 70.f, 24.f, 14, kWhite, gpl.w - 40.f, 5);
         }
     }

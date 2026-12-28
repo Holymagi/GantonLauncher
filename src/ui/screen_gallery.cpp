@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/screen_gallery.hpp"
+#include "ui/i18n.hpp"
 
 #include <switch.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+
+using i18n::L;
 
 namespace {
 
@@ -20,17 +23,17 @@ const Color kDim(118, 134, 146, 255);
 
 const char* filterDisplayName(GalleryFilter f) {
     switch (f) {
-        case GalleryFilter::SemuaFoto:        return "Semua Foto";
-        case GalleryFilter::Favorit:          return "Favorit";
-        case GalleryFilter::Terbaru:          return "Terbaru";
-        case GalleryFilter::KameraCj:         return "Kamera CJ";
+        case GalleryFilter::SemuaFoto:        return L("Semua Foto", "All Photos");
+        case GalleryFilter::Favorit:          return L("Favorit", "Favorites");
+        case GalleryFilter::Terbaru:          return L("Terbaru", "Newest");
+        case GalleryFilter::KameraCj:         return L("Kamera CJ", "CJ's Camera");
         case GalleryFilter::Screenshot:       return "Screenshot";
         case GalleryFilter::AlbumLosSantos:   return "Los Santos";
         case GalleryFilter::AlbumSanFierro:   return "San Fierro";
         case GalleryFilter::AlbumLasVenturas: return "Las Venturas";
         case GalleryFilter::Count:            break;
     }
-    return "Semua Foto";
+    return L("Semua Foto", "All Photos");
 }
 
 Icon filterIcon(GalleryFilter f) {
@@ -171,7 +174,7 @@ GalleryCmd GalleryScreen::handleButtons(uint64_t down, uint64_t nav, SDL_Rendere
         } else if ((down & HidNpadButton_X) && !filtered_.empty()) {
             size_t pIdx = filtered_[(size_t)lightboxPos_];
             bool fav = store_.toggleFavorite(pIdx);
-            return emitToast(fav ? "Ditambahkan ke Favorit" : "Dihapus dari Favorit",
+            return emitToast(fav ? L("Ditambahkan ke Favorit", "Added to Favorites") : L("Dihapus dari Favorit", "Removed from Favorites"),
                              GalleryCmd::ToastInfo);
         }
         return GalleryCmd::None;
@@ -188,7 +191,8 @@ GalleryCmd GalleryScreen::handleButtons(uint64_t down, uint64_t nav, SDL_Rendere
         store_.rescan();
         rebuildFilteredList();
         char buf[96];
-        std::snprintf(buf, sizeof(buf), "Galeri dipindai ulang (%zu foto ditemukan)",
+        std::snprintf(buf, sizeof(buf), L("Galeri dipindai ulang (%zu foto ditemukan)",
+                                          "Gallery rescanned (%zu photos found)"),
                       store_.photos().size());
         return emitToast(buf, GalleryCmd::ToastSuccess);
     }
@@ -206,12 +210,13 @@ GalleryCmd GalleryScreen::handleButtons(uint64_t down, uint64_t nav, SDL_Rendere
             if (filter_ == GalleryFilter::Favorit && !fav) {
                 rebuildFilteredList();
             }
-            return emitToast(fav ? "Foto ditandai Favorit" : "Tanda Favorit dihapus",
+            return emitToast(fav ? L("Foto ditandai Favorit", "Photo marked as Favorite") : L("Tanda Favorit dihapus",
+                                                               "Favorite mark removed"),
                              GalleryCmd::ToastInfo);
         } else {
             store_.rescan();
             rebuildFilteredList();
-            return emitToast("Folder Galeri dipindai ulang", GalleryCmd::ToastSuccess);
+            return emitToast(L("Folder Galeri dipindai ulang", "Gallery folder rescanned"), GalleryCmd::ToastSuccess);
         }
     }
 
@@ -249,7 +254,7 @@ GalleryCmd GalleryScreen::handleButtons(uint64_t down, uint64_t nav, SDL_Rendere
         } else if (down & HidNpadButton_A) {
             store_.rescan();
             rebuildFilteredList();
-            return emitToast("Folder Galeri dipindai ulang", GalleryCmd::ToastInfo);
+            return emitToast(L("Folder Galeri dipindai ulang", "Gallery folder rescanned"), GalleryCmd::ToastInfo);
         }
         return GalleryCmd::None;
     }
@@ -308,7 +313,7 @@ GalleryCmd GalleryScreen::handleTap(float x, float y, SDL_Renderer* sdlRen) {
         if (fa == 2) { stepLightbox(sdlRen, 1);  return GalleryCmd::None; }
         if (fa == 3 && !filtered_.empty()) {
             bool fav = store_.toggleFavorite(filtered_[(size_t)lightboxPos_]);
-            return emitToast(fav ? "Ditambahkan ke Favorit" : "Dihapus dari Favorit",
+            return emitToast(fav ? L("Ditambahkan ke Favorit", "Added to Favorites") : L("Dihapus dari Favorit", "Removed from Favorites"),
                              GalleryCmd::ToastInfo);
         }
         if (fa == 4) {
@@ -339,12 +344,13 @@ GalleryCmd GalleryScreen::handleTap(float x, float y, SDL_Renderer* sdlRen) {
         if (!filtered_.empty()) {
             bool fav = store_.toggleFavorite(filtered_[(size_t)gridFocus_]);
             if (filter_ == GalleryFilter::Favorit && !fav) rebuildFilteredList();
-            return emitToast(fav ? "Foto ditandai Favorit" : "Tanda Favorit dihapus",
+            return emitToast(fav ? L("Foto ditandai Favorit", "Photo marked as Favorite") : L("Tanda Favorit dihapus",
+                                                               "Favorite mark removed"),
                              GalleryCmd::ToastInfo);
         }
         store_.rescan();
         rebuildFilteredList();
-        return emitToast("Folder Galeri dipindai ulang", GalleryCmd::ToastSuccess);
+        return emitToast(L("Folder Galeri dipindai ulang", "Gallery folder rescanned"), GalleryCmd::ToastSuccess);
     }
     if (fa == 4) {
         sidebarVisible_ = !sidebarVisible_;
@@ -354,7 +360,7 @@ GalleryCmd GalleryScreen::handleTap(float x, float y, SDL_Renderer* sdlRen) {
     if (fa == 5) {
         store_.rescan();
         rebuildFilteredList();
-        return emitToast("Folder Galeri dipindai ulang", GalleryCmd::ToastSuccess);
+        return emitToast(L("Folder Galeri dipindai ulang", "Gallery folder rescanned"), GalleryCmd::ToastSuccess);
     }
 
     if (ui::rectContains(sidebarToggleRect_, x, y)) {
@@ -379,13 +385,15 @@ GalleryCmd GalleryScreen::handleTap(float x, float y, SDL_Renderer* sdlRen) {
     if (ui::rectContains(sortBtnRect_, x, y)) {
         oldestFirst_ = !oldestFirst_;
         rebuildFilteredList();
-        return emitToast(oldestFirst_ ? "Urutan: Terlama lebih dulu" : "Urutan: Terbaru lebih dulu",
+        return emitToast(oldestFirst_ ? L("Urutan: Terlama lebih dulu",
+                                          "Sort: oldest first") : L("Urutan: Terbaru lebih dulu",
+                                                                         "Sort: newest first"),
                          GalleryCmd::ToastInfo);
     }
     if (ui::rectContains(rescanBtnRect_, x, y) || ui::rectContains(emptyRescanRect_, x, y)) {
         store_.rescan();
         rebuildFilteredList();
-        return emitToast("Folder Galeri dipindai ulang", GalleryCmd::ToastSuccess);
+        return emitToast(L("Folder Galeri dipindai ulang", "Gallery folder rescanned"), GalleryCmd::ToastSuccess);
     }
 
     // Floating "Bulan | Semua Foto" pill
@@ -462,10 +470,11 @@ void GalleryScreen::draw(Renderer& r, const DashCtx& ctx) {
         }
 
         // Metadata caption below lightbox image
-        char capBuf[160];
+        const std::string photoDate = GalleryViewer::dateLabel(pe.mtime);
+        char capBuf[320];
         std::snprintf(capBuf, sizeof(capBuf), "%d / %zu  \xE2\x80\xA2  %s  \xE2\x80\xA2  %s  \xE2\x80\xA2  %s",
                       lightboxPos_ + 1, filtered_.size(), pe.filename.c_str(),
-                      pe.dateLabel.empty() ? "CarlNX" : pe.dateLabel.c_str(),
+                      photoDate.empty() ? "CarlNX" : photoDate.c_str(),
                       fmtBytes(pe.sizeBytes).c_str());
         r.textFit(capBuf, Renderer::W * 0.5f, 636.f, 13, kMuted, 980.f, false, HAlign::Center);
 
@@ -477,14 +486,14 @@ void GalleryScreen::draw(Renderer& r, const DashCtx& ctx) {
         }
 
         topBar_.isHomeTabs = false;
-        topBar_.breadcrumbs = {"Beranda", "Galeri", pe.filename};
+        topBar_.breadcrumbs = {L("Beranda", "Home"), L("Galeri", "Gallery"), pe.filename};
         ui::drawTopBar(r, ctx, topBar_);
 
         footerItems_.clear();
-        footerItems_.push_back({Btn::L, "Sebelumnya", 1});
-        footerItems_.push_back({Btn::R, "Berikutnya", 2});
-        footerItems_.push_back({Btn::X, pe.favorite ? "Hapus Favorit" : "Favorit", 3});
-        footerItems_.push_back({Btn::B, "Kembali ke Grid", 4});
+        footerItems_.push_back({Btn::L, L("Sebelumnya", "Previous"), 1});
+        footerItems_.push_back({Btn::R, L("Berikutnya", "Next"), 2});
+        footerItems_.push_back({Btn::X, pe.favorite ? L("Hapus Favorit", "Unfavorite") : L("Favorit", "Favorites"), 3});
+        footerItems_.push_back({Btn::B, L("Kembali ke Grid", "Back to Grid"), 4});
         ui::drawFooterBar(r, ctx, footerItems_, ui::FooterVariant::Default);
         return;
     }
@@ -501,7 +510,7 @@ void GalleryScreen::draw(Renderer& r, const DashCtx& ctx) {
                    Color(255, 255, 255, 20));
 
         const float headY = ui::kTopBarH + 38.f;
-        r.text("GALERI", 24.f, headY, 12, kMuted, true);
+        r.text(L("GALERI", "GALLERY"), 24.f, headY, 12, kMuted, true);
 
         sidebarToggleRect_ = {kSideW - 50.f, headY - 15.f, 32.f, 30.f};
         ui::drawIconButton(r, ctx, sidebarToggleRect_, Icon::Sidebar, false, 8.f);
@@ -537,7 +546,7 @@ void GalleryScreen::draw(Renderer& r, const DashCtx& ctx) {
 
         // Divider + ALBUM section
         r.fillRect({22.f, sy + 10.f, kSideW - 44.f, 1.f}, Color(255, 255, 255, 18));
-        r.text("ALBUM", 24.f, sy + 36.f, 12, kMuted, true);
+        r.text(L("ALBUM", "ALBUMS"), 24.f, sy + 36.f, 12, kMuted, true);
         sy += 56.f;
         for (int i = 5; i < 8; ++i) {
             drawSideItem(i, sy);
@@ -553,25 +562,27 @@ void GalleryScreen::draw(Renderer& r, const DashCtx& ctx) {
     const float gridW = gridRight - gridX;
 
     // Top section title & metadata
-    r.text("Galeri Foto", gridX, 94.f, 23, kWhite, true);
+    r.text(L("Galeri Foto", "Photo Gallery"), gridX, 94.f, 23, kWhite, true);
     std::string datePrefix = store_.latestDateLabel().empty() ? "CarlNX"
                                                               : store_.latestDateLabel();
     char subMeta[160];
     if (filter_ == GalleryFilter::SemuaFoto) {
-        std::snprintf(subMeta, sizeof(subMeta), "%s  \xE2\x80\xA2  %zu Foto (CarlNX)",
+        std::snprintf(subMeta, sizeof(subMeta), L("%s  \xE2\x80\xA2  %zu Foto (CarlNX)",
+                                                  "%s  \xE2\x80\xA2  %zu Photos (CarlNX)"),
                       datePrefix.c_str(), filtered_.size());
     } else {
-        std::snprintf(subMeta, sizeof(subMeta), "%s  \xE2\x80\xA2  %zu Foto (%s)",
+        std::snprintf(subMeta, sizeof(subMeta), L("%s  \xE2\x80\xA2  %zu Foto (%s)",
+                                                  "%s  \xE2\x80\xA2  %zu Photos (%s)"),
                       datePrefix.c_str(), filtered_.size(), filterDisplayName(filter_));
     }
     r.text(subMeta, gridX, 120.f, 13, kMuted);
 
     // Top-right controls: [Sidebar] (when collapsed), [Sort], [Pindai]
     rescanBtnRect_ = {gridRight - 96.f, 84.f, 96.f, 34.f};
-    ui::drawSecondaryButton(r, ctx, rescanBtnRect_, "Pindai", false, Icon::Update, Btn::None, 9.f);
+    ui::drawSecondaryButton(r, ctx, rescanBtnRect_, L("Pindai", "Scan"), false, Icon::Update, Btn::None, 9.f);
 
     sortBtnRect_ = {rescanBtnRect_.x - 10.f - 96.f, 84.f, 96.f, 34.f};
-    ui::drawSecondaryButton(r, ctx, sortBtnRect_, oldestFirst_ ? "Terlama" : "Terbaru", false,
+    ui::drawSecondaryButton(r, ctx, sortBtnRect_, oldestFirst_ ? L("Terlama", "Oldest") : L("Terbaru", "Newest"), false,
                             Icon::Clock, Btn::None, 9.f);
 
     if (!sidebarVisible_) {
@@ -597,13 +608,16 @@ void GalleryScreen::draw(Renderer& r, const DashCtx& ctx) {
                   {emptyCard.x + cardW * 0.5f - 22.f, emptyCard.y + 28.f, 44.f, 44.f},
                   pal.accentSoft);
 
-        const char* headTxt = "Folder Galeri CarlNX Masih Kosong (0 Foto)";
-        const char* tipTxt  = "Ambil foto menggunakan Kamera di dalam game CarlNX untuk melihatnya di sini.";
+        const char* headTxt = L("Folder Galeri CarlNX Masih Kosong (0 Foto)",
+                                "The CarlNX Gallery Folder Is Empty (0 Photos)");
+        const char* tipTxt  = L("Ambil foto menggunakan Kamera di dalam game CarlNX untuk melihatnya di sini.",
+                                "Take photos with the in-game CarlNX camera to see them here.");
         if (!store_.dirExists()) {
-            headTxt = "Folder Galeri Belum Ditemukan di Kartu SD";
+            headTxt = L("Folder Galeri Belum Ditemukan di Kartu SD", "Gallery Folder Not Found on the SD Card");
         } else if (!store_.photos().empty()) {
-            headTxt = "Belum Ada Foto pada Kategori / Filter Ini";
-            tipTxt  = "Pilih kategori 'Semua Foto' di sidebar kiri atau tandai foto dengan tombol X.";
+            headTxt = L("Belum Ada Foto pada Kategori / Filter Ini", "No Photos in This Category / Filter");
+            tipTxt  = L("Pilih kategori 'Semua Foto' di sidebar kiri atau tandai foto dengan tombol X.",
+                        "Choose 'All Photos' in the left sidebar or mark photos with X.");
         }
 
         r.textFit(headTxt, emptyCard.x + cardW * 0.5f, emptyCard.y + 98.f, 17, kWhite,
@@ -614,7 +628,7 @@ void GalleryScreen::draw(Renderer& r, const DashCtx& ctx) {
                   cardW - 48.f, false, HAlign::Center);
 
         emptyRescanRect_ = {emptyCard.x + (cardW - 208.f) * 0.5f, emptyCard.y + 174.f, 208.f, 40.f};
-        ui::drawPrimaryButton(r, ctx, emptyRescanRect_, "Pindai Ulang", !inSidebar_, Icon::Update,
+        ui::drawPrimaryButton(r, ctx, emptyRescanRect_, L("Pindai Ulang", "Rescan"), !inSidebar_, Icon::Update,
                               Btn::None, 10.f);
     } else {
         gridFocus_ = std::max(0, std::min(gridFocus_, (int)filtered_.size() - 1));
@@ -689,21 +703,21 @@ void GalleryScreen::draw(Renderer& r, const DashCtx& ctx) {
     } else {
         r.fillRoundRect(pillAllRect_, (pillH - 8.f) * 0.5f, Color(30, 148, 82, 225));
     }
-    r.text("Bulan", pillMonthRect_.x + pillMonthRect_.w * 0.5f, floatPill.y + pillH * 0.5f, 13,
+    r.text(L("Bulan", "Month"), pillMonthRect_.x + pillMonthRect_.w * 0.5f, floatPill.y + pillH * 0.5f, 13,
            monthOnly_ ? kWhite : kMuted, monthOnly_, HAlign::Center);
-    r.text("Semua Foto", pillAllRect_.x + pillAllRect_.w * 0.5f, floatPill.y + pillH * 0.5f, 13,
+    r.text(L("Semua Foto", "All Photos"), pillAllRect_.x + pillAllRect_.w * 0.5f, floatPill.y + pillH * 0.5f, 13,
            !monthOnly_ ? kWhite : kMuted, !monthOnly_, HAlign::Center);
 
     // Global Chrome (TopBar + FooterBar)
     topBar_.isHomeTabs = false;
-    topBar_.breadcrumbs = {"Beranda", "Galeri"};
+    topBar_.breadcrumbs = {L("Beranda", "Home"), L("Galeri", "Gallery")};
     ui::drawTopBar(r, ctx, topBar_);
 
     footerItems_.clear();
-    footerItems_.push_back({Btn::A, "Lihat Foto", 1});
-    footerItems_.push_back({Btn::B, "Kembali", 2});
-    footerItems_.push_back({Btn::X, "Favorit", 3});
+    footerItems_.push_back({Btn::A, L("Lihat Foto", "View Photo"), 1});
+    footerItems_.push_back({Btn::B, L("Kembali", "Back"), 2});
+    footerItems_.push_back({Btn::X, L("Favorit", "Favorites"), 3});
     footerItems_.push_back({Btn::Y, "Sidebar", 4});
-    footerItems_.push_back({Btn::Plus, "Pindai Ulang", 5});
+    footerItems_.push_back({Btn::Plus, L("Pindai Ulang", "Rescan"), 5});
     ui::drawFooterBar(r, ctx, footerItems_, ui::FooterVariant::Default);
 }

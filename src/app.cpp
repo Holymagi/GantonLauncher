@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <dirent.h>
 
+using i18n::L;
 using i18n::S;
 using i18n::tr;
 using ui::ToastKind;
@@ -89,38 +90,111 @@ bool App::init(Renderer& r, const std::string& selfNroPath) {
 
 void App::rebuildArtwork(Renderer& r) {
     freeArtwork();
-    covers_.assign(games_.count(), nullptr);
-    heroes_.assign(games_.count(), nullptr);
+    const size_t n = games_.count();
+    covers_.assign(n, nullptr);
+    coverIsArt_.assign(n, 0);
+    heroes_.assign(n, nullptr);
+    heroPaths_.assign(n, std::string());
 
+    // 320px serves both the 236px focused tile and the 308px album art in the music player.
+    constexpr int kArtCover = 320;
     const std::string coverDir = std::string(Settings::kDir) + "/covers/";
     const std::string heroDir  = std::string(Settings::kDir) + "/heroes/";
-    for (size_t i = 0; i < games_.count(); ++i) {
+    for (size_t i = 0; i < n; ++i) {
         const GameDef& d = games_.def(i);
-        SDL_Texture* cov = art::loadUserCover(r.sdl(), coverDir + d.id + ".png", 256);
-        if (!cov) cov = art::loadUserCover(r.sdl(), coverDir + d.id + ".jpg", 256);
-        if (!cov) cov = art::buildCover(r.sdl(), d.coverStyle, 256);
-        covers_[i] = cov;
-
-        SDL_Texture* her = art::loadUserHero(r.sdl(), heroDir + d.id + ".png", 640, 210);
-        if (!her) her = art::loadUserHero(r.sdl(), heroDir + d.id + ".jpg", 640, 210);
-        if (!her) her = art::buildHero(r.sdl(), d.coverStyle, 640, 210);
-        heroes_[i] = her;
+        for (const char* ext : {".png", ".jpg"}) {
+            const std::string coverPath = coverDir + d.id + ext;
+            if (!covers_[i] && fsx::isFile(coverPath)) {
+                covers_[i] = art::loadUserCover(r.sdl(), coverPath, kArtCover);
+                coverIsArt_[i] = covers_[i] ? 1 : 0;
+            }
+            const std::string heroPath = heroDir + d.id + ext;
+            if (heroPaths_[i].empty() && fsx::isFile(heroPath)) heroPaths_[i] = heroPath;
+        }
+        if (!covers_[i]) covers_[i] = art::buildCover(r.sdl(), d.coverStyle, 256);
+        // Procedural banners are slow to draw, so prepare the needed ones at boot.
+        if (heroPaths_[i].empty()) heroTexture(r, (int)i);
     }
-    utilHero_ = art::buildHero(r.sdl(), 3, 640, 210);
+    heroCur_ = heroWant_ = kHeroUtility;
+    heroTex_ = heroTexture(r, kHeroUtility);
 }
 
 void App::freeArtwork() {
-    for (SDL_Texture* t : covers_) {
+    auto drop = [](SDL_Texture*& t) {
         if (t) SDL_DestroyTexture(t);
-    }
+        t = nullptr;
+    };
+    for (SDL_Texture*& t : covers_) drop(t);
+    for (SDL_Texture*& t : heroes_) drop(t);
+    for (SDL_Texture*& t : heroFallback_) drop(t);
     covers_.clear();
-    for (SDL_Texture* t : heroes_) {
-        if (t) SDL_DestroyTexture(t);
-    }
+    coverIsArt_.clear();
     heroes_.clear();
-    if (utilHero_) {
-        SDL_DestroyTexture(utilHero_);
-        utilHero_ = nullptr;
+    heroPaths_.clear();
+    heroTex_ = nullptr;
+    heroPrevTex_ = nullptr;
+    heroMix_ = 1.f;
+    heroSettle_ = 0.f;
+}
+
+SDL_Texture* App::heroTexture(Renderer& r, int slot) {
+    int style = kHeroStyles - 1;
+    if (slot >= 0 && (size_t)slot < heroes_.size()) {
+        if (heroes_[slot]) return heroes_[slot];
+        if (!heroPaths_[slot].empty()) {
+            // Keep only the banner on screen; anything older makes room for the new one.
+            for (size_t i = 0; i < heroes_.size(); ++i) {
+                if (!heroes_[i] || heroes_[i] == heroTex_) continue;
+                if (heroPrevTex_ == heroes_[i]) heroPrevTex_ = nullptr;
+                SDL_DestroyTexture(heroes_[i]);
+                heroes_[i] = nullptr;
+            }
+            heroes_[slot] = art::loadUserHero(r.sdl(), heroPaths_[slot]);
+            if (heroes_[slot]) return heroes_[slot];
+            heroPaths_[slot].clear(); // unreadable file: do not retry on every focus change
+        }
+        style = std::max(0, std::min(games_.def((size_t)slot).coverStyle, kHeroStyles - 1));
+    }
+    if (!heroFallback_[style]) heroFallback_[style] = art::buildHero(r.sdl(), style);
+    return heroFallback_[style];
+}
+
+void App::updateHero(Renderer& r, float dt) {
+    int want = kHeroUtility;
+    if (screen_ == ActiveScreen::GameDetail) {
+        want = detail_.gameIndex();
+    } else if (screen_ == ActiveScreen::Home) {
+        if (dash_.tileCount() > 0 && dash_.tile(dash_.focus()).kind == TileKind::Game) {
+            want = dash_.tile(dash_.focus()).game;
+        }
+    } else {
+        return; // other screens draw no banner
+    }
+
+    const bool animate = settings_.transitionAnim;
+    if (want != heroWant_) {
+        heroWant_ = want;
+        heroSettle_ = 0.f;
+    } else {
+        heroSettle_ += dt;
+    }
+
+    if (want != heroCur_) {
+        // While the user is still scrolling, skip decoding banners that would never be seen.
+        const bool needsDecode = want >= 0 && (size_t)want < heroes_.size() && !heroes_[want] &&
+                                 !heroPaths_[want].empty();
+        if (!(needsDecode && screen_ == ActiveScreen::Home && heroSettle_ < 0.09f)) {
+            SDL_Texture* next = heroTexture(r, want);
+            heroPrevTex_ = (animate && next != heroTex_) ? heroTex_ : nullptr;
+            heroMix_ = heroPrevTex_ ? 0.f : 1.f;
+            heroTex_ = next;
+            heroCur_ = want;
+            return;
+        }
+    }
+    if (heroMix_ < 1.f) {
+        heroMix_ = std::min(1.f, heroMix_ + dt / 0.22f);
+        if (heroMix_ >= 1.f) heroPrevTex_ = nullptr;
     }
 }
 
@@ -196,7 +270,8 @@ void App::openGameDetail(int gameIdx) {
 void App::requestExit() {
     if (settings_.confirmExit && exitConfirmTimer_ <= 0.f) {
         exitConfirmTimer_ = 3.5f;
-        toast_.show("Tekan (-) sekali lagi untuk keluar ke hbmenu", ToastKind::Info, 3.2f);
+        toast_.show(L("Tekan (-) sekali lagi untuk keluar ke hbmenu",
+                    "Press (-) again to exit to hbmenu"), ToastKind::Info, 3.2f);
         return;
     }
     audio_.fadeOutForLaunch(80);
@@ -218,7 +293,8 @@ void App::launchGameSlot(int g) {
     const GameState& st = games_.state((size_t)g);
 
     if (st.status == GameStatus::ComingSoon) {
-        toast_.show("Slot " + def.title + " masih dalam pengembangan (Segera Hadir)",
+        toast_.show(def.title + L(": Segera Hadir. Slot ini masih dalam pengembangan.",
+                                  ": Coming Soon. This slot is still in development."),
                     ToastKind::Info);
         return;
     }
@@ -229,12 +305,19 @@ void App::launchGameSlot(int g) {
     if (mode == LaunchMode::Modded && !st.modAvailable()) {
         settings_.carlnxModded = false;
         settings_.save();
-        toast_.show("Loader ASI belum lengkap di sdmc:/switch/CarlNX-ASI/", ToastKind::Warning);
+        toast_.show(L("Loader ASI belum lengkap di sdmc:/switch/CarlNX-ASI/",
+                    "The ASI loader is incomplete in sdmc:/switch/CarlNX-ASI/"), ToastKind::Warning);
         return;
     }
 
     std::string target = games_.launchTarget((size_t)g, mode);
-    if (!fsx::isFile(target)) {
+    if (st.status == GameStatus::NroMissing && !def.otaManaged && !fsx::isFile(target)) {
+        toast_.show(def.title + L(" belum terpasang. Salin ", " is not installed. Copy ") +
+                        fileNameOf(target) + L(" ke ", " to ") + def.installDir + "/",
+                    ToastKind::Warning, 4.5f);
+        return;
+    }
+    if (target.empty() || !fsx::isFile(target)) {
         toast_.show(std::string(tr(S::NroNotFound)) + target, ToastKind::Error);
         return;
     }
@@ -277,11 +360,12 @@ void App::rescanCustomGames(Renderer& r) {
     }
     if (customCnt > 0) {
         char buf[128];
-        std::snprintf(buf, sizeof(buf), "%d game custom (.nro) dimuat dari %s",
+        std::snprintf(buf, sizeof(buf), L("%d game custom (.nro) dimuat dari %s",
+                    "%d custom game(s) (.nro) loaded from %s"),
                       customCnt, customDir.c_str());
         toast_.show(buf, ToastKind::Success, 3.5f);
     } else {
-        toast_.show("Taruh file .nro modifikasi Anda di " + customDir, ToastKind::Info, 4.0f);
+        toast_.show(L("Taruh file .nro Anda di ", "Put your .nro files in ") + customDir, ToastKind::Info, 4.0f);
     }
 }
 
@@ -321,7 +405,8 @@ void App::activateFocused(Renderer& r) {
             openSettingsScreen(r, SettingsTab::DataLog);
             break;
         case TileKind::Achievement:
-            toast_.show("Sistem Achievement direncanakan untuk roadmap pasca-v0.4.0",
+            toast_.show(L("Sistem Achievement direncanakan untuk roadmap pasca-v0.4.0",
+                    "Achievements are planned for a later release"),
                         ToastKind::Info);
             break;
     }
@@ -357,7 +442,8 @@ void App::handleDetailCmd(Renderer& r, DetailCmd cmd) {
             games_.validateAll();
             updater_.syncLocalStates(games_);
             detail_.refreshSessions(games_, sysStatus_);
-            toast_.show("Folder BYOA & log sesi berhasil dipindai ulang", ToastKind::Success);
+            toast_.show(L("Folder BYOA & log sesi berhasil dipindai ulang",
+                    "BYOA folders & session logs rescanned"), ToastKind::Success);
             break;
     }
 }
@@ -417,14 +503,16 @@ void App::handleDeviceCmd(DeviceCmd cmd) {
         case DeviceCmd::Refresh:
             games_.validateAll();
             deviceScreen_.refresh(games_, sysStatus_, fullRam_);
-            toast_.show("Info perangkat & log CarlNX diperbarui", ToastKind::Success, 2.2f);
+            toast_.show(L("Info perangkat & log CarlNX diperbarui",
+                    "Device info & CarlNX logs refreshed"), ToastKind::Success, 2.2f);
             break;
         case DeviceCmd::ExportLog: {
             std::string savedPath;
             if (deviceScreen_.exportReport(savedPath)) {
-                toast_.show("Laporan diekspor: " + savedPath, ToastKind::Success, 3.6f);
+                toast_.show(L("Laporan diekspor: ", "Report exported: ") + savedPath, ToastKind::Success, 3.6f);
             } else {
-                toast_.show("Gagal mengekspor laporan ke kartu SD", ToastKind::Error);
+                toast_.show(L("Gagal mengekspor laporan ke kartu SD",
+                    "Could not export the report to the SD card"), ToastKind::Error);
             }
             break;
         }
@@ -770,11 +858,13 @@ std::string App::run(Renderer& r) {
         }
 
         dash_.update(dt, settings_.transitionAnim);
+        updateHero(r, dt);
         toast_.update(dt);
 
         TouchFeedback tf{touchDown_ && !touchDragging_ && !launching_, touchLastX_, touchLastY_};
         DashCtx ctx{games_, settings_, updater_, audio_, sysStatus_, fullRam_, icons_,
-                    covers_.data(), heroes_.data(), utilHero_, time_, uiFps_, tf,
+                    covers_.data(), coverIsArt_.data(), heroTex_, heroPrevTex_, heroMix_,
+                    time_, uiFps_, tf,
                     toast_.active()};
 
         r.beginFrame();

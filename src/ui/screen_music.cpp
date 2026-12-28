@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/screen_music.hpp"
+#include "ui/i18n.hpp"
 
 #include "util/fs.hpp"
 
@@ -8,6 +9,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+
+using i18n::L;
 
 namespace {
 
@@ -162,7 +165,8 @@ MusicCmd MusicScreen::handleButtons(uint64_t down, uint64_t nav, Settings& setti
                 audio.playerState() != PlayerState::Stopped) {
                 audio.togglePlayPause();
             } else if (!tracks[(size_t)trackFocus_].playable) {
-                return emitToast("Format file ini tidak didukung oleh pemutar audio",
+                return emitToast(L("Format file ini tidak didukung oleh pemutar audio",
+                                   "The audio player does not support this file format"),
                                  MusicCmd::ToastWarning);
             } else {
                 audio.playTrack(trackFocus_);
@@ -172,7 +176,8 @@ MusicCmd MusicScreen::handleButtons(uint64_t down, uint64_t nav, Settings& setti
         audio.scanUserTracks();
         ensureFocusVisible((int)audio.tracks().size());
         char buf[96];
-        std::snprintf(buf, sizeof(buf), "Folder User Tracks dipindai (%d lagu)",
+        std::snprintf(buf, sizeof(buf), L("Folder User Tracks dipindai (%d lagu)",
+                                          "User Tracks folder scanned (%d tracks)"),
                       (int)audio.tracks().size());
         return emitToast(buf, MusicCmd::ToastInfo);
     }
@@ -202,8 +207,8 @@ MusicCmd MusicScreen::handleButtons(uint64_t down, uint64_t nav, Settings& setti
     // X = Acak (Shuffle) matching FooterBar mockup
     if (down & HidNpadButton_X) {
         audio.toggleShuffle();
-        return emitToast(audio.shuffle() ? "Mode Acak (Shuffle): Aktif"
-                                         : "Mode Acak (Shuffle): Mati",
+        return emitToast(audio.shuffle() ? L("Mode Acak (Shuffle): Aktif", "Shuffle: On")
+                                         : L("Mode Acak (Shuffle): Mati", "Shuffle: Off"),
                          MusicCmd::ToastInfo);
     }
 
@@ -212,7 +217,7 @@ MusicCmd MusicScreen::handleButtons(uint64_t down, uint64_t nav, Settings& setti
         audio.scanUserTracks();
         ensureFocusVisible((int)audio.tracks().size());
         char buf[96];
-        std::snprintf(buf, sizeof(buf), "Daftar putar diperbarui (%d lagu)",
+        std::snprintf(buf, sizeof(buf), L("Daftar putar diperbarui (%d lagu)", "Playlist refreshed (%d tracks)"),
                       (int)audio.tracks().size());
         return emitToast(buf, MusicCmd::ToastSuccess);
     }
@@ -220,9 +225,9 @@ MusicCmd MusicScreen::handleButtons(uint64_t down, uint64_t nav, Settings& setti
     // Minus cycles Repeat mode cleanly without leaving screen
     if (down & HidNpadButton_Minus) {
         audio.cycleRepeat();
-        const char* rstr = "Ulang: Mati";
-        if (audio.repeatMode() == RepeatMode::All) rstr = "Ulang: Semua Lagu";
-        else if (audio.repeatMode() == RepeatMode::One) rstr = "Ulang: Satu Lagu";
+        const char* rstr = L("Ulang: Mati", "Repeat: Off");
+        if (audio.repeatMode() == RepeatMode::All) rstr = L("Ulang: Semua Lagu", "Repeat: All");
+        else if (audio.repeatMode() == RepeatMode::One) rstr = L("Ulang: Satu Lagu", "Repeat: One");
         return emitToast(rstr, MusicCmd::ToastInfo);
     }
 
@@ -286,13 +291,15 @@ MusicCmd MusicScreen::handleTap(float x, float y, Settings& settings, AudioManag
     if (fa == 2) return MusicCmd::Back;
     if (fa == 3) {
         audio.toggleShuffle();
-        return emitToast(audio.shuffle() ? "Mode Acak: Aktif" : "Mode Acak: Mati",
+        return emitToast(audio.shuffle() ? L("Mode Acak: Aktif", "Shuffle: On") : L("Mode Acak: Mati",
+                                                                  "Shuffle: Off"),
                          MusicCmd::ToastInfo);
     }
     if (fa == 4) {
         audio.scanUserTracks();
         ensureFocusVisible((int)audio.tracks().size());
-        return emitToast("Daftar putar User Tracks diperbarui", MusicCmd::ToastSuccess);
+        return emitToast(L("Daftar putar User Tracks diperbarui",
+                           "User Tracks playlist refreshed"), MusicCmd::ToastSuccess);
     }
     if (fa == 5) return MusicCmd::OpenAudioSettings;
 
@@ -332,7 +339,8 @@ MusicCmd MusicScreen::handleTap(float x, float y, Settings& settings, AudioManag
     if (ui::rectContains(hdrRescanRect_, x, y) || ui::rectContains(emptyRescanRect_, x, y)) {
         audio.scanUserTracks();
         ensureFocusVisible((int)audio.tracks().size());
-        return emitToast("Folder User Tracks dipindai ulang", MusicCmd::ToastSuccess);
+        return emitToast(L("Folder User Tracks dipindai ulang",
+                           "User Tracks folder rescanned"), MusicCmd::ToastSuccess);
     }
 
     // Volume - / + taps
@@ -362,7 +370,8 @@ MusicCmd MusicScreen::handleTap(float x, float y, Settings& settings, AudioManag
                 if (audio.tracks()[(size_t)qh.index].playable) {
                     audio.playTrack(qh.index);
                 } else {
-                    return emitToast("Format audio tidak didukung", MusicCmd::ToastWarning);
+                    return emitToast(L("Format audio tidak didukung",
+                                       "Unsupported audio format"), MusicCmd::ToastWarning);
                 }
             }
             return MusicCmd::None;
@@ -404,10 +413,10 @@ void MusicScreen::draw(Renderer& r, const DashCtx& ctx) {
     } else {
         r.fillRoundRect(artRc, 18.f, Color(20, 32, 34, 255));
     }
-    r.strokeRoundRect(artRc, 18.f, 1.2f, Color(255, 255, 255, 42));
+    r.strokeRoundRect(artRc, artRc.w * art::kCoverRadius, 1.2f, Color(255, 255, 255, 42));
 
     // Title, Source & Audio Format Badge
-    std::string dispTitle = "Belum Ada Lagu Dipilih";
+    std::string dispTitle = L("Belum Ada Lagu Dipilih", "No Track Selected");
     std::string dispSource = "User Tracks  \xE2\x80\xA2  CarlNX";
     std::string fmtPillTxt = "MP3 / FLAC / OGG / WAV";
 
@@ -505,10 +514,11 @@ void MusicScreen::draw(Renderer& r, const DashCtx& ctx) {
     const float qX = 648.f;
     const float qW = 580.f;
 
-    r.text("Berikutnya", qX, 108.f, 21, kWhite, true);
+    r.text(L("Berikutnya", "Up Next"), qX, 108.f, 21, kWhite, true);
     char subStats[160];
     std::snprintf(subStats, sizeof(subStats),
-                  "Diputar dari: User Tracks (%d Lagu  \xE2\x80\xA2  %s)",
+                  L("Diputar dari: User Tracks (%d Lagu  \xE2\x80\xA2  %s)",
+                    "Playing from: User Tracks (%d Tracks  \xE2\x80\xA2  %s)"),
                   st.totalFiles, fmtSizeHuman(st.totalBytes).c_str());
     r.textFit(subStats, qX, 134.f, 13, kMuted, qW - 96.f);
 
@@ -539,8 +549,9 @@ void MusicScreen::draw(Renderer& r, const DashCtx& ctx) {
         r.texture(ctx.icons.get(Icon::Music),
                   {emptyCard.x + emptyCard.w * 0.5f - 22.f, emptyCard.y + 30.f, 44.f, 44.f},
                   pal.accentSoft);
-        r.text(!st.folderExists ? "Folder User Tracks Belum Ditemukan"
-                                : "Belum Ada File Audio di User Tracks (0 Lagu)",
+        r.text(!st.folderExists ? L("Folder User Tracks Belum Ditemukan", "User Tracks Folder Not Found")
+                                : L("Belum Ada File Audio di User Tracks (0 Lagu)",
+                                    "No Audio Files in User Tracks (0 Tracks)"),
                emptyCard.x + emptyCard.w * 0.5f, emptyCard.y + 102.f, 16, kWhite, true,
                HAlign::Center);
         r.textFit(st.scannedPath, emptyCard.x + emptyCard.w * 0.5f, emptyCard.y + 130.f, 13,
@@ -548,7 +559,8 @@ void MusicScreen::draw(Renderer& r, const DashCtx& ctx) {
 
         emptyRescanRect_ = {emptyCard.x + (emptyCard.w - 220.f) * 0.5f, emptyCard.y + 162.f,
                             220.f, 42.f};
-        ui::drawPrimaryButton(r, ctx, emptyRescanRect_, "Pindai Ulang Folder", true, Icon::Update);
+        ui::drawPrimaryButton(r, ctx, emptyRescanRect_, L("Pindai Ulang Folder",
+                                                          "Rescan Folder"), true, Icon::Update);
     } else {
         // Strict visible-range rendering + ScopedClip above FooterBar -> locked 60 FPS on 300+ songs!
         ui::ScopedClip clip(r, {listArea.x - 6.f, listArea.y - 4.f, listArea.w + 16.f,
@@ -633,14 +645,14 @@ void MusicScreen::draw(Renderer& r, const DashCtx& ctx) {
 
     // Global Chrome (TopBar + FooterBar)
     topBar_.isHomeTabs = false;
-    topBar_.breadcrumbs = {"Beranda", "Musik"};
+    topBar_.breadcrumbs = {L("Beranda", "Home"), L("Musik", "Music")};
     ui::drawTopBar(r, ctx, topBar_);
 
     footerItems_.clear();
-    footerItems_.push_back({Btn::A, "Putar / Jeda", 1});
-    footerItems_.push_back({Btn::B, "Kembali", 2});
-    footerItems_.push_back({Btn::X, "Acak", 3});
-    footerItems_.push_back({Btn::Y, "Daftar Putar", 4});
-    footerItems_.push_back({Btn::Plus, "Folder Musik", 5});
+    footerItems_.push_back({Btn::A, L("Putar / Jeda", "Play / Pause"), 1});
+    footerItems_.push_back({Btn::B, L("Kembali", "Back"), 2});
+    footerItems_.push_back({Btn::X, L("Acak", "Shuffle"), 3});
+    footerItems_.push_back({Btn::Y, L("Daftar Putar", "Playlist"), 4});
+    footerItems_.push_back({Btn::Plus, L("Folder Musik", "Music Folder"), 5});
     ui::drawFooterBar(r, ctx, footerItems_, ui::FooterVariant::Default);
 }

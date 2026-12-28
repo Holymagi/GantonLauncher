@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/screen_detail.hpp"
+#include "ui/i18n.hpp"
 
 #include "diag/device_report.hpp"
 #include "media/gallery.hpp"
@@ -13,6 +14,8 @@
 #include <ctime>
 #include <sys/stat.h>
 
+using i18n::L;
+
 namespace {
 
 const Color kWhite(245, 250, 252, 255);
@@ -22,19 +25,13 @@ const Color kEmerald(38, 217, 108, 255);
 const Color kAmber(245, 178, 48, 255);
 const Color kRed(244, 92, 92, 255);
 
-const char* kMonths[12] = {
-    "Jan", "Feb", "Mar", "Apr", "Mei", "Jun",
-    "Jul", "Agu", "Sep", "Okt", "Nov", "Des"
-};
-
 std::string shortDateFromFile(const std::string& path) {
     struct stat st;
-    if (path.empty() || stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) return "Sesi";
+    if (path.empty() || stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) return L("Sesi", "Session");
     struct tm* lt = localtime(&st.st_mtime);
-    if (!lt) return "Sesi";
-    int m = (lt->tm_mon >= 0 && lt->tm_mon < 12) ? lt->tm_mon : 0;
+    if (!lt) return L("Sesi", "Session");
     char buf[32];
-    std::snprintf(buf, sizeof(buf), "%d %s", lt->tm_mday, kMonths[m]);
+    std::snprintf(buf, sizeof(buf), "%d %s", lt->tm_mday, i18n::monthShort(lt->tm_mon));
     return buf;
 }
 
@@ -106,19 +103,19 @@ bool parseSessionCardFromLog(const std::string& logPath, const char* tagLabel,
     std::string dateStr = shortDateFromFile(logPath);
     char durBuf[32];
     if (durSec >= 3600) {
-        std::snprintf(durBuf, sizeof(durBuf), "%dj %dm dimainkan", durSec / 3600,
+        std::snprintf(durBuf, sizeof(durBuf), L("%dj %dm dimainkan", "%dh %dm played"), durSec / 3600,
                       (durSec % 3600) / 60);
     } else if (durSec >= 0) {
-        std::snprintf(durBuf, sizeof(durBuf), "%dm dimainkan", std::max(1, (durSec + 30) / 60));
+        std::snprintf(durBuf, sizeof(durBuf), L("%dm dimainkan", "%dm played"), std::max(1, (durSec + 30) / 60));
     } else {
-        std::snprintf(durBuf, sizeof(durBuf), "Sesi singkat");
+        std::snprintf(durBuf, sizeof(durBuf), L("Sesi singkat", "Short session"));
     }
 
     char fpsBuf[40];
     if (fpsCnt > 0) {
-        std::snprintf(fpsBuf, sizeof(fpsBuf), "Rata-rata %.1f FPS", fpsSum / fpsCnt);
+        std::snprintf(fpsBuf, sizeof(fpsBuf), L("Rata-rata %.1f FPS", "Average %.1f FPS"), fpsSum / fpsCnt);
     } else {
-        std::snprintf(fpsBuf, sizeof(fpsBuf), "Sampel FPS N/A");
+        std::snprintf(fpsBuf, sizeof(fpsBuf), L("Sampel FPS N/A", "FPS samples N/A"));
     }
 
     outCard.headline = dateStr + " \xE2\x80\x94 " + durBuf + "  \xE2\x80\xA2  " + fpsBuf +
@@ -138,7 +135,8 @@ bool parseSessionCardFromLog(const std::string& logPath, const char* tagLabel,
 
     if (crashed) {
         std::snprintf(subBuf, sizeof(subBuf),
-                      "%s: CRASH terdeteksi  \xE2\x80\xA2  free_heap %s  \xE2\x80\xA2  %d [Pool] Full",
+                      L("%s: CRASH terdeteksi  \xE2\x80\xA2  free_heap %s  \xE2\x80\xA2  %d [Pool] Full",
+                        "%s: CRASH detected  \xE2\x80\xA2  free_heap %s  \xE2\x80\xA2  %d [Pool] Full"),
                       tagLabel, heapStr.c_str(), poolFull);
         outCard.tone = ui::BadgeTone::Red;
     } else if (cleanExit) {
@@ -148,7 +146,8 @@ bool parseSessionCardFromLog(const std::string& logPath, const char* tagLabel,
         outCard.tone = ui::BadgeTone::Emerald;
     } else {
         std::snprintf(subBuf, sizeof(subBuf),
-                      "%s: Keluar paksa / belum selesai  \xE2\x80\xA2  free_heap %s  \xE2\x80\xA2  LongFrame %d",
+                      L("%s: Keluar paksa / belum selesai  \xE2\x80\xA2  free_heap %s  \xE2\x80\xA2  LongFrame %d",
+                        "%s: Force-closed / unfinished  \xE2\x80\xA2  free_heap %s  \xE2\x80\xA2  LongFrame %d"),
                       tagLabel, heapStr.c_str(), longFrames);
         outCard.tone = ui::BadgeTone::Amber;
     }
@@ -181,10 +180,11 @@ void GameDetailScreen::refreshSessions(const GameRegistry& games, const sys::Sta
 
     const GameDef& d = games.def((size_t)gameIdx_);
     SessionLogCard c1, c2;
-    if (parseSessionCardFromLog(d.logFile, "Sesi Terakhir", sysStatus.isEmuOrNoClock, c1)) {
+    if (parseSessionCardFromLog(d.logFile, L("Sesi Terakhir", "Last Session"), sysStatus.isEmuOrNoClock, c1)) {
         sessions_.push_back(std::move(c1));
     }
-    if (parseSessionCardFromLog(d.prevLogFile, "Sesi Sebelumnya", sysStatus.isEmuOrNoClock, c2)) {
+    if (parseSessionCardFromLog(d.prevLogFile, L("Sesi Sebelumnya",
+                                                 "Previous Session"), sysStatus.isEmuOrNoClock, c2)) {
         sessions_.push_back(std::move(c2));
     }
 
@@ -200,20 +200,24 @@ bool GameDetailScreen::shouldShowWarning(const DashCtx& ctx, std::string& outMsg
     const GameState& st = ctx.games.state((size_t)gameIdx_);
 
     if (d.requiresFullRam && !ctx.fullRam) {
-        outMsg = "Peringatan: Applet Mode aktif. Tahan tombol R saat membuka game Switch agar Full RAM aktif.";
+        outMsg = L("Peringatan: Applet Mode aktif. Tahan tombol R saat membuka game Switch agar Full RAM aktif.",
+                   "Warning: Applet Mode is active. Hold R while opening a Switch game to get Full RAM.");
         return true;
     }
     if (ctx.status.isEmuOrNoClock) {
-        outMsg = "Peringatan: Emulator / Clock N/A terdeteksi. Rekomendasi resmi: Real Switch 30 FPS Stock Clock.";
+        outMsg = L("Peringatan: Emulator / Clock N/A terdeteksi. Rekomendasi resmi: Real Switch 30 FPS Stock Clock.",
+                   "Warning: Emulator / Clock N/A detected. Officially recommended: real Switch, 30 FPS, stock clocks.");
         return true;
     }
     if (st.status == GameStatus::AssetsMissing) {
-        outMsg = "Peringatan: Sebagian folder aset BYOA belum lengkap di " + d.installDir + ".";
+        outMsg = L("Peringatan: Sebagian folder aset BYOA belum lengkap di ",
+                   "Warning: Some BYOA asset folders are incomplete in ") + d.installDir + ".";
         return true;
     }
     if (ctx.status.hosMajor >= 22) {
-        outMsg = "Peringatan: HOS " + ctx.status.hosVersion +
-                 " terdeteksi (FW baru/belum diuji). Performa dapat bervariasi.";
+        outMsg = L("Peringatan: HOS ", "Warning: HOS ") + ctx.status.hosVersion +
+                 L(" terdeteksi (FW baru/belum diuji). Performa dapat bervariasi.",
+                   " detected (new/untested firmware). Performance may vary.");
         return true;
     }
     return false;
@@ -276,7 +280,7 @@ DetailCmd GameDetailScreen::handleButtons(uint64_t down, uint64_t nav) {
     if (down & HidNpadButton_A) {
         if (focusZone_ == 0) {
             if (focusCol_ == 0) {
-                if (curStatus_ == GameStatus::NroMissing) return DetailCmd::OpenUpdater;
+                if (curStatus_ == GameStatus::NroMissing && otaManaged_) return DetailCmd::OpenUpdater;
                 return DetailCmd::LaunchGame;
             }
             if (focusCol_ == 1) return DetailCmd::ToggleAsiMode;
@@ -291,7 +295,7 @@ DetailCmd GameDetailScreen::handleButtons(uint64_t down, uint64_t nav) {
             }
         } else if (focusZone_ == 2) {
             if (subTab_ == 1) return DetailCmd::OpenGallery;
-            if (subTab_ == 2) return DetailCmd::OpenUpdater;
+            if (subTab_ == 2) return otaManaged_ ? DetailCmd::OpenUpdater : DetailCmd::None;
             if (subTab_ == 3) return DetailCmd::RescanByoa;
             return DetailCmd::LaunchGame;
         }
@@ -314,7 +318,7 @@ DetailCmd GameDetailScreen::handleTap(float x, float y) {
     if (ui::rectContains(playBtnRect_, x, y)) {
         focusZone_ = 0;
         focusCol_ = 0;
-        if (curStatus_ == GameStatus::NroMissing) return DetailCmd::OpenUpdater;
+        if (curStatus_ == GameStatus::NroMissing && otaManaged_) return DetailCmd::OpenUpdater;
         return DetailCmd::LaunchGame;
     }
     if (ui::rectContains(modBtnRect_, x, y)) {
@@ -327,7 +331,7 @@ DetailCmd GameDetailScreen::handleTap(float x, float y) {
         focusCol_ = 2;
         return DetailCmd::OpenSettings;
     }
-    if (ui::rectContains(otaPillRect_, x, y)) {
+    if (otaManaged_ && ui::rectContains(otaPillRect_, x, y)) {
         return DetailCmd::OpenUpdater;
     }
     if (warningVisibleLastDraw_) {
@@ -360,64 +364,48 @@ void GameDetailScreen::draw(Renderer& r, const DashCtx& ctx) {
     const GameDef& d = ctx.games.def((size_t)gameIdx_);
     const GameState& st = ctx.games.state((size_t)gameIdx_);
     curStatus_ = st.status;
+    otaManaged_ = d.otaManaged;
     const ThemePalette& pal = themePalette(ctx.settings.theme);
 
     // 1. Wide Hero Banner fading smoothly into dark obsidian
-    SDL_Texture* heroTex = (ctx.heroes && ctx.heroes[gameIdx_]) ? ctx.heroes[gameIdx_] : ctx.utilHero;
+    // The banner is cropped, not squeezed, and biased upwards so faces stay in frame.
     const SDL_FRect heroRc{0.f, ui::kTopBarH, (float)Renderer::W, 236.f};
-    if (heroTex) {
-        r.texture(heroTex, heroRc);
-    }
-    r.vGradient({0.f, heroRc.y + 120.f, (float)Renderer::W, 120.f},
-                Color(9, 14, 17, 0), Color(9, 14, 17, 250));
+    ui::drawHeroBanner(r, ctx, heroRc, 0.05f);
+    r.vGradient({0.f, heroRc.y + 96.f, (float)Renderer::W, heroRc.h - 96.f},
+                Color(9, 14, 17, 0), Color(9, 14, 17, 236));
     r.fillRect({0.f, heroRc.y + heroRc.h - 1.f, (float)Renderer::W, 1.f}, Color(255, 255, 255, 18));
 
-    // Hero bottom-left Title + Status Badge + Subtitle
-    int titleW = r.text(d.title, ui::kPadX, 232.f, 44, kWhite, true);
-    std::string verBadge;
-    if (!st.version.empty()) {
-        verBadge = (st.version[0] == 'v' || st.version[0] == 'V') ? st.version : ("v" + st.version);
-        if (!d.channel.empty()) verBadge += " " + d.channel;
-    } else if (d.id == "carlnx") {
-        verBadge = "v0.8.1 BETA";
-    }
+    // Same text column as Home: eyebrow, title, then the status pill on the title line.
+    r.textFit(displaySubtitle(d), ui::kPadX + 2.f, 210.f, 15, pal.accentSoft, 620.f, true);
+    const int titleW = r.textFit(d.title, ui::kPadX, 246.f, 44, kWhite, 620.f, true);
 
-    std::string stPillTxt;
-    ui::BadgeTone stTone = ui::BadgeTone::Emerald;
-    switch (st.status) {
-        case GameStatus::Ready:
-            stPillTxt = (verBadge.empty() ? "" : (verBadge + "  \xE2\x80\xA2  ")) + "Terpasang";
-            if (ctx.games.hasModMode((size_t)gameIdx_) && ctx.settings.carlnxModded) {
-                stPillTxt += " (ASI)";
-            }
-            stTone = ui::BadgeTone::Emerald;
-            break;
-        case GameStatus::AssetsMissing:
-            stPillTxt = (verBadge.empty() ? "" : (verBadge + "  \xE2\x80\xA2  ")) + "Aset Belum Lengkap";
-            stTone = ui::BadgeTone::Amber;
-            break;
-        case GameStatus::NroMissing:
-            stPillTxt = "Belum Terpasang";
-            stTone = ui::BadgeTone::Red;
-            break;
-        case GameStatus::ComingSoon:
-            stPillTxt = "SEGERA HADIR";
-            stTone = ui::BadgeTone::Amber;
-            break;
+    std::string stPillTxt = statusLabel(st.status);
+    if (!st.version.empty() &&
+        (st.status == GameStatus::Ready || st.status == GameStatus::AssetsMissing)) {
+        std::string ver = "v" + stripV(st.version);
+        if (!d.channel.empty()) ver += " " + d.channel;
+        stPillTxt = ver + "  \xE2\x80\xA2  " + stPillTxt;
     }
-    ui::drawBadgePill(r, ui::kPadX + titleW + 16.f, 234.f, stPillTxt, stTone, ctx.settings.theme, 13);
-    r.text(d.subtitle, ui::kPadX, 268.f, 15, kMuted, false);
+    if (st.status == GameStatus::Ready && ctx.games.hasModMode((size_t)gameIdx_) &&
+        ctx.settings.carlnxModded) {
+        stPillTxt += " (ASI)";
+    }
+    ui::drawBadgePill(r, ui::kPadX + titleW + 18.f, 249.f, stPillTxt, ui::statusTone(st.status),
+                      ctx.settings.theme, 13);
 
     // 2. Action & Metadata Strip (y = 304..354)
     playBtnRect_ = {ui::kPadX, 304.f, 204.f, 48.f};
     if (st.status == GameStatus::ComingSoon) {
-        ui::drawSecondaryButton(r, ctx, playBtnRect_, "SEGERA HADIR",
+        ui::drawSecondaryButton(r, ctx, playBtnRect_, L("SEGERA HADIR", "COMING SOON"),
                                 focusZone_ == 0 && focusCol_ == 0, Icon::Lock, Btn::None, 12.f);
     } else if (st.status == GameStatus::NroMissing) {
-        ui::drawSecondaryButton(r, ctx, playBtnRect_, "CEK PEMBARUAN",
-                                focusZone_ == 0 && focusCol_ == 0, Icon::Update, Btn::None, 12.f);
+        ui::drawSecondaryButton(r, ctx, playBtnRect_,
+                                d.otaManaged ? L("CEK PEMBARUAN", "CHECK UPDATES")
+                                             : L("CARA PASANG", "HOW TO INSTALL"),
+                                focusZone_ == 0 && focusCol_ == 0,
+                                d.otaManaged ? Icon::Update : Icon::Info, Btn::None, 12.f);
     } else {
-        ui::drawPrimaryButton(r, ctx, playBtnRect_, "MAIN",
+        ui::drawPrimaryButton(r, ctx, playBtnRect_, L("MAIN", "PLAY"),
                               focusZone_ == 0 && focusCol_ == 0, Icon::Play, Btn::None, 12.f);
     }
 
@@ -426,9 +414,9 @@ void GameDetailScreen::draw(Renderer& r, const DashCtx& ctx) {
         r.text(head, mx, 316.f, 11, kDim, true);
         r.text(val, mx, 339.f, 16, kWhite, true);
     };
-    drawMetaCol(268.f, "TERAKHIR DIMAINKAN", st.lastPlayedLabel);
-    drawMetaCol(434.f, "WAKTU MAIN", st.playtimeShort);
-    drawMetaCol(558.f, "FIRMWARE", "HOS " + ctx.status.hosVersion);
+    drawMetaCol(268.f, L("TERAKHIR DIMAINKAN", "LAST PLAYED"), lastPlayedLabel(st));
+    drawMetaCol(440.f, L("WAKTU MAIN", "PLAYTIME"), playtimeShort(st));
+    drawMetaCol(570.f, "FIRMWARE", "HOS " + ctx.status.hosVersion);
 
     // Right side Controller (ASI) & Settings icon buttons
     gearBtnRect_ = {ui::kRightX - 44.f, 306.f, 44.f, 44.f};
@@ -448,38 +436,46 @@ void GameDetailScreen::draw(Renderer& r, const DashCtx& ctx) {
         }
     }
 
-    std::string otaText = "GANTON OTA: SIAP CEK PEMBARUAN";
+    std::string otaText = L("GANTON OTA: SIAP CEK PEMBARUAN", "GANTON OTA: READY TO CHECK");
     ui::BadgeTone otaTone = ui::BadgeTone::Neutral;
     Icon otaIcon = Icon::Update;
-    if (prog.phase == UpdatePhase::CheckingManifest) {
-        otaText = "GANTON OTA: MEMERIKSA MANIFEST...";
+    if (!d.otaManaged) {
+        otaText = st.status == GameStatus::ComingSoon
+                      ? L("SEGERA HADIR", "COMING SOON")
+                      : L("DIPASANG MANUAL (BYOA)", "MANUAL INSTALL (BYOA)");
+        otaTone = ui::BadgeTone::Neutral;
+        otaIcon = Icon::Info;
+    } else if (prog.phase == UpdatePhase::CheckingManifest) {
+        otaText = L("GANTON OTA: MEMERIKSA MANIFEST...", "GANTON OTA: CHECKING MANIFEST...");
         otaTone = ui::BadgeTone::Blue;
     } else if (gameUpd) {
         switch (gameUpd->state) {
             case UpdateItemState::UpdateAvailable:
-                otaText = "GANTON OTA: PEMBARUAN v" + stripV(gameUpd->remoteVersion) + " TERSEDIA";
+                otaText = L("GANTON OTA: PEMBARUAN v",
+                            "GANTON OTA: UPDATE v") + stripV(gameUpd->remoteVersion) + L(" TERSEDIA", " AVAILABLE");
                 otaTone = ui::BadgeTone::SolidEmerald;
                 otaIcon = Icon::Update;
                 break;
             case UpdateItemState::UpToDate:
-                otaText = "GANTON OTA: VERSI TERBARU";
+                otaText = L("GANTON OTA: VERSI TERBARU", "GANTON OTA: UP TO DATE");
                 otaTone = ui::BadgeTone::Emerald;
                 otaIcon = Icon::Check;
                 break;
             case UpdateItemState::NotInstalled:
-                otaText = "GANTON OTA: SIAP DIUNDUH (v" + stripV(gameUpd->remoteVersion) + ")";
+                otaText = L("GANTON OTA: SIAP DIUNDUH (v",
+                            "GANTON OTA: READY TO DOWNLOAD (v") + stripV(gameUpd->remoteVersion) + ")";
                 otaTone = ui::BadgeTone::Amber;
                 otaIcon = Icon::Download;
                 break;
             case UpdateItemState::NoRelease:
             case UpdateItemState::RestartRequired:
-                otaText = "GANTON OTA: SEGERA HADIR";
+                otaText = L("GANTON OTA: SEGERA HADIR", "GANTON OTA: COMING SOON");
                 otaTone = ui::BadgeTone::Neutral;
                 otaIcon = Icon::Info;
                 break;
         }
     } else if (st.status == GameStatus::Ready) {
-        otaText = "GANTON OTA: TERPASANG LOKAL";
+        otaText = L("GANTON OTA: TERPASANG LOKAL", "GANTON OTA: INSTALLED LOCALLY");
         otaTone = ui::BadgeTone::Emerald;
         otaIcon = Icon::Check;
     }
@@ -495,7 +491,7 @@ void GameDetailScreen::draw(Renderer& r, const DashCtx& ctx) {
     warnOkRect_ = {0, 0, 0, 0};
     if (warningVisibleLastDraw_) {
         ui::drawWarningBanner(r, ctx, {ui::kPadX, curY, ui::kRightX - ui::kPadX, 42.f}, warnMsg,
-                              "Cek Perangkat", focusZone_ == 1 && focusCol_ == 0, warnCheckRect_,
+                              L("Cek Perangkat", "Device Check"), focusZone_ == 1 && focusCol_ == 0, warnCheckRect_,
                               "OK", focusZone_ == 1 && focusCol_ == 1, warnOkRect_);
         curY += 54.f;
     } else {
@@ -503,8 +499,8 @@ void GameDetailScreen::draw(Renderer& r, const DashCtx& ctx) {
     }
 
     // 5. Sub-Tabs ([L] Aktivitas • Galeri • Pembaruan • Info Game [R])
-    static const std::vector<const char*> kSubTabs = {
-        "Aktivitas", "Galeri", "Pembaruan", "Info Game"
+    const std::vector<const char*> kSubTabs = {
+        L("Aktivitas", "Activity"), L("Galeri", "Gallery"), L("Pembaruan", "Updates"), L("Info Game", "Game Info")
     };
     ui::drawSubTabBar(r, ctx, Renderer::W * 0.5f, curY + 17.f, kSubTabs, subTab_, subTabRects_);
     curY += 44.f;
@@ -516,7 +512,7 @@ void GameDetailScreen::draw(Renderer& r, const DashCtx& ctx) {
 
     if (subTab_ == 0) {
         // Aktivitas: "Sesi Terakhir" list parsed from carlnx.log / carlnx.prev.log
-        r.text("Sesi Terakhir", bodyArea.x, bodyArea.y + 14.f, 16, kWhite, true);
+        r.text(L("Sesi Terakhir", "Last Session"), bodyArea.x, bodyArea.y + 14.f, 16, kWhite, true);
         const float listTop = bodyArea.y + 32.f;
         const float listH = std::max(40.f, bodyArea.h - 32.f);
         ui::ScopedClip listClip(r, {bodyArea.x - 4.f, listTop, bodyArea.w + 8.f, listH});
@@ -525,10 +521,12 @@ void GameDetailScreen::draw(Renderer& r, const DashCtx& ctx) {
             maxScrollPx_ = 0.f;
             SDL_FRect emptyRc{bodyArea.x, listTop + 2.f, bodyArea.w, 64.f};
             ui::drawGlassCard(r, ctx, emptyRc, 11.f, focusZone_ == 2);
-            r.text("Belum ada rekaman sesi log di kartu SD untuk game ini.",
+            r.text(L("Belum ada rekaman sesi log di kartu SD untuk game ini.",
+                     "No session log on the SD card for this game yet."),
                    emptyRc.x + 20.f, emptyRc.y + 23.f, 14, kWhite, true);
-            r.textFit(d.logFile.empty() ? "Log diagnostik tidak digunakan untuk slot ini."
-                                        : ("Path log: " + d.logFile),
+            r.textFit(d.logFile.empty() ? L("Log diagnostik tidak digunakan untuk slot ini.",
+                                            "This slot does not use a diagnostic log.")
+                                        : (L("Path log: ", "Log path: ") + d.logFile),
                       emptyRc.x + 20.f, emptyRc.y + 45.f, 13, kMuted, emptyRc.w - 40.f);
         } else {
             const float cardH = 62.f;
@@ -559,13 +557,14 @@ void GameDetailScreen::draw(Renderer& r, const DashCtx& ctx) {
         SDL_FRect card{bodyArea.x, bodyArea.y + 6.f, bodyArea.w, std::min(126.f, bodyArea.h - 8.f)};
         ui::drawGlassCard(r, ctx, card, 12.f);
         char gbuf[128];
-        std::snprintf(gbuf, sizeof(gbuf), "Galeri Kamera & Screenshot (%d Foto Terdeteksi)",
+        std::snprintf(gbuf, sizeof(gbuf), L("Galeri Kamera & Screenshot (%d Foto Terdeteksi)",
+                                            "Camera & Screenshot Gallery (%d Photos Found)"),
                       galleryPhotoCount_);
         r.text(gbuf, card.x + 22.f, card.y + 32.f, 16, kWhite, true);
         r.text(GalleryViewer::kGalleryDir, card.x + 22.f, card.y + 58.f, 13, kMuted);
 
         tabActionBtnRect_ = {card.x + card.w - 228.f, card.y + card.h * 0.5f - 21.f, 206.f, 42.f};
-        ui::drawPrimaryButton(r, ctx, tabActionBtnRect_, "Buka Galeri Foto", focusZone_ == 2,
+        ui::drawPrimaryButton(r, ctx, tabActionBtnRect_, L("Buka Galeri Foto", "Open Photo Gallery"), focusZone_ == 2,
                               Icon::Camera);
     } else if (subTab_ == 2) {
         // Pembaruan quick panel
@@ -574,17 +573,24 @@ void GameDetailScreen::draw(Renderer& r, const DashCtx& ctx) {
         ui::drawGlassCard(r, ctx, card, 12.f);
         std::string head = d.title + "  \xE2\x80\xA2  " +
                            (gameUpd && !gameUpd->remoteVersion.empty()
-                                ? ("Rilis Terbaru: v" + stripV(gameUpd->remoteVersion))
-                                : "Saluran OTA GitHub Releases");
+                                ? (L("Rilis Terbaru: v", "Latest release: v") + stripV(gameUpd->remoteVersion))
+                                : L("Saluran OTA GitHub Releases", "GitHub Releases OTA channel"));
         r.textFit(head, card.x + 22.f, card.y + 30.f, 16, kWhite, card.w - 280.f, true);
-        std::string notes = (gameUpd && !gameUpd->changelog.empty())
+        std::string notes = !d.otaManaged
+                                ? std::string(L("Judul ini dipasang manual dan tidak dibagikan lewat Ganton OTA.",
+                                                "This title is installed manually and is not distributed through Ganton OTA."))
+                            : (gameUpd && !gameUpd->changelog.empty())
                                 ? gameUpd->changelog
-                                : "Strictly BYOA: hanya memperbarui biner .nro & simbol resmi dengan verifikasi SHA-256.";
+                                : L("Strictly BYOA: hanya memperbarui biner .nro & simbol resmi dengan verifikasi SHA-256.",
+                                    "Strictly BYOA: only updates official .nro binaries & symbols, verified with SHA-256.");
         r.textFit(notes, card.x + 22.f, card.y + 58.f, 13, kMuted, card.w - 280.f);
 
-        tabActionBtnRect_ = {card.x + card.w - 252.f, card.y + card.h * 0.5f - 21.f, 230.f, 42.f};
-        ui::drawPrimaryButton(r, ctx, tabActionBtnRect_, "Pembaruan Otomatis", focusZone_ == 2,
-                              Icon::Update);
+        if (d.otaManaged) {
+            tabActionBtnRect_ = {card.x + card.w - 252.f, card.y + card.h * 0.5f - 21.f, 230.f, 42.f};
+            ui::drawPrimaryButton(r, ctx, tabActionBtnRect_, L("Pembaruan Otomatis",
+                                                               "Automatic Updates"), focusZone_ == 2,
+                                  Icon::Update);
+        }
     } else {
         // Info Game & BYOA checklist summary
         maxScrollPx_ = 0.f;
@@ -595,13 +601,14 @@ void GameDetailScreen::draw(Renderer& r, const DashCtx& ctx) {
                             ? LaunchMode::Modded
                             : LaunchMode::Vanilla;
         std::string targetNro = ctx.games.launchTarget((size_t)gameIdx_, lm);
-        r.textFit("Target Peluncuran: " + targetNro, card.x + 22.f, card.y + 28.f, 14, kWhite,
+        if (targetNro.empty()) targetNro = L("belum ditentukan", "not defined yet");
+        r.textFit(L("Target Peluncuran: ", "Launch target: ") + targetNro, card.x + 22.f, card.y + 28.f, 14, kWhite,
                   card.w - 230.f, true);
 
         float bx = card.x + 22.f;
         float by = card.y + 62.f;
         for (const DirCheck& dc : st.dirs) {
-            std::string lbl = dc.name + (dc.ok ? " OK" : " HILANG");
+            std::string lbl = dc.name + (dc.ok ? " OK" : L(" HILANG", " MISSING"));
             SDL_FRect pill = ui::drawBadgePill(r, bx, by, lbl,
                                                dc.ok ? ui::BadgeTone::Emerald
                                                      : (dc.informational ? ui::BadgeTone::Amber
@@ -612,25 +619,25 @@ void GameDetailScreen::draw(Renderer& r, const DashCtx& ctx) {
         }
 
         tabActionBtnRect_ = {card.x + card.w - 208.f, card.y + card.h * 0.5f - 20.f, 186.f, 40.f};
-        ui::drawSecondaryButton(r, ctx, tabActionBtnRect_, "Pindai BYOA", focusZone_ == 2,
+        ui::drawSecondaryButton(r, ctx, tabActionBtnRect_, L("Pindai BYOA", "Scan BYOA"), focusZone_ == 2,
                                 Icon::Folder);
     }
 
     // 7. Chrome (TopBar + FooterBar rendered after clip closes so they are 100% crisp!)
     topBar_.isHomeTabs = false;
-    topBar_.breadcrumbs = {"Beranda", d.title};
+    topBar_.breadcrumbs = {L("Beranda", "Home"), d.title};
     ui::drawTopBar(r, ctx, topBar_);
 
     footerItems_.clear();
-    if (st.status == GameStatus::NroMissing) {
-        footerItems_.push_back({Btn::A, "Cek Pembaruan", (int)DetailCmd::OpenUpdater});
-    } else if (st.status == GameStatus::ComingSoon) {
-        footerItems_.push_back({Btn::A, "Pilih", (int)DetailCmd::LaunchGame});
+    if (st.status == GameStatus::NroMissing && d.otaManaged) {
+        footerItems_.push_back({Btn::A, L("Cek Pembaruan", "Check Updates"), (int)DetailCmd::OpenUpdater});
+    } else if (st.status == GameStatus::ComingSoon || st.status == GameStatus::NroMissing) {
+        footerItems_.push_back({Btn::A, L("Pilih", "Select"), (int)DetailCmd::LaunchGame});
     } else {
-        footerItems_.push_back({Btn::A, "Main / Pilih", (int)DetailCmd::LaunchGame});
+        footerItems_.push_back({Btn::A, L("Main / Pilih", "Play / Select"), (int)DetailCmd::LaunchGame});
     }
-    footerItems_.push_back({Btn::B, "Kembali", (int)DetailCmd::BackToHome});
-    footerItems_.push_back({Btn::Y, "Cek Perangkat", (int)DetailCmd::OpenDeviceCheck});
-    footerItems_.push_back({Btn::Plus, "Pengaturan", (int)DetailCmd::OpenSettings});
+    footerItems_.push_back({Btn::B, L("Kembali", "Back"), (int)DetailCmd::BackToHome});
+    footerItems_.push_back({Btn::Y, L("Cek Perangkat", "Device Check"), (int)DetailCmd::OpenDeviceCheck});
+    footerItems_.push_back({Btn::Plus, L("Pengaturan", "Settings"), (int)DetailCmd::OpenSettings});
     ui::drawFooterBar(r, ctx, footerItems_, ui::FooterVariant::Default);
 }

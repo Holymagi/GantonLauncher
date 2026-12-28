@@ -518,6 +518,7 @@ bool Updater::startCheck(const std::string& manifestUrl, const GameRegistry& gam
     for (size_t i = 0; i < games.count(); ++i) {
         const GameDef& d = games.def(i);
         const GameState& s = games.state(i);
+        if (!d.otaManaged) continue; // installed by hand: no official binary to offer
         LocalGameSnap gs;
         gs.gameIndex = (int)i;
         gs.id = d.id;
@@ -733,7 +734,7 @@ void Updater::runCheckWorker(std::string manifestUrl, std::vector<LocalGameSnap>
         }
     }
 
-    // 2. Games matched against local 3-slot GameRegistry
+    // 2. OTA-managed games matched against the local GameRegistry
     json_t* jGames = json_object_get(root, "games");
     for (const LocalGameSnap& lg : localGames) {
         UpdateItem item;

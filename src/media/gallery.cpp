@@ -2,6 +2,7 @@
 #include "media/gallery.hpp"
 
 #include "config/settings.hpp"
+#include "ui/i18n.hpp"
 #include "util/fs.hpp"
 
 #include <SDL2/SDL_image.h>
@@ -15,11 +16,6 @@
 #include <sys/stat.h>
 
 namespace {
-
-const char* kMonthsId[12] = {
-    "Jan", "Feb", "Mar", "Apr", "Mei", "Jun",
-    "Jul", "Agu", "Sep", "Okt", "Nov", "Des"
-};
 
 std::string toLower(std::string s) {
     for (char& c : s) c = (char)std::tolower((unsigned char)c);
@@ -75,23 +71,11 @@ int naturalCompare(const std::string& a, const std::string& b) {
     return ia == a.size() ? -1 : 1;
 }
 
-void formatPhotoTime(time_t t, std::string& outDate, std::string& outClock, int& outYm) {
-    outDate.clear();
-    outClock.clear();
-    outYm = 0;
-    if (t <= 0) return;
-    struct tm* lt = std::localtime(&t);
-    if (!lt || lt->tm_year < 80) return;
-
-    int yr = lt->tm_year + 1900;
-    int mo = (lt->tm_mon >= 0 && lt->tm_mon < 12) ? lt->tm_mon : 0;
-    outYm = yr * 100 + (mo + 1);
-
-    char dbuf[32], tbuf[16];
-    std::snprintf(dbuf, sizeof(dbuf), "%d %s %d", lt->tm_mday, kMonthsId[mo], yr);
-    std::snprintf(tbuf, sizeof(tbuf), "%02d:%02d", lt->tm_hour, lt->tm_min);
-    outDate = dbuf;
-    outClock = tbuf;
+// YYYYMM for month filtering, 0 when the timestamp is missing or implausible.
+int yearMonthOf(time_t t) {
+    struct tm* lt = t > 0 ? std::localtime(&t) : nullptr;
+    if (!lt || lt->tm_year < 80) return 0;
+    return (lt->tm_year + 1900) * 100 + lt->tm_mon + 1;
 }
 
 int classifyAlbumRegion(const std::string& lowName) {
@@ -175,7 +159,7 @@ void GalleryViewer::scanFolder(const std::string& dir, int forcedAlbum) {
         p.filename = fname;
         p.sizeBytes = (int64_t)st.st_size;
         p.mtime = (int64_t)st.st_mtime;
-        formatPhotoTime(st.st_mtime, p.dateLabel, p.timeLabel, p.yearMonth);
+        p.yearMonth = yearMonthOf(st.st_mtime);
         p.isScreenshot = (ext == "png" || ext == "bmp" ||
                           low.find("screen") != std::string::npos ||
                           low.find("capture") != std::string::npos);
@@ -191,7 +175,7 @@ void GalleryViewer::rescan() {
     clearThumbs();
     photos_.clear();
     latestYearMonth_ = 0;
-    latestDateLabel_.clear();
+    latestTime_ = 0;
 
     loadFavoritesSet();
 
@@ -211,8 +195,18 @@ void GalleryViewer::rescan() {
 
     for (const PhotoEntry& p : photos_) {
         if (p.yearMonth > latestYearMonth_) latestYearMonth_ = p.yearMonth;
-        if (latestDateLabel_.empty() && !p.dateLabel.empty()) latestDateLabel_ = p.dateLabel;
+        if (latestTime_ == 0 && p.yearMonth > 0) latestTime_ = p.mtime;
     }
+}
+
+std::string GalleryViewer::dateLabel(int64_t mtime) {
+    const time_t t = (time_t)mtime;
+    if (yearMonthOf(t) == 0) return {};
+    struct tm* lt = std::localtime(&t);
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "%d %s %d", lt->tm_mday, i18n::monthShort(lt->tm_mon),
+                  lt->tm_year + 1900);
+    return buf;
 }
 
 void GalleryViewer::shutdown() {

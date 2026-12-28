@@ -77,7 +77,19 @@ nx_generate_nacp(GantonLauncher.nacp
     AUTHOR  "Holymagi / Project Ganton"
     VERSION "${PROJECT_VERSION}")
 
+# Public builds always ship the repository icon. -DGL_LOCAL_ICON=ON swaps in a personal one from the
+# git-ignored sdcard_art/ folder (256x256 baseline JPEG). Never distribute an .nro built that way.
+option(GL_LOCAL_ICON "Local-only build: use sdcard_art/icon_local_256.jpg as the .nro icon" OFF)
+set(GL_ICON ${CMAKE_CURRENT_SOURCE_DIR}/assets/launcher_icon.jpg)
+if(GL_LOCAL_ICON)
+    set(GL_ICON ${CMAKE_CURRENT_SOURCE_DIR}/sdcard_art/icon_local_256.jpg)
+    if(NOT EXISTS ${GL_ICON})
+        message(FATAL_ERROR "GL_LOCAL_ICON is ON but ${GL_ICON} does not exist")
+    endif()
+    message(WARNING "GL_LOCAL_ICON is ON: this .nro is for personal use only, do not publish it")
+endif()
+
 nx_create_nro(GantonLauncher
     NACP  GantonLauncher.nacp
-    ICON  ${CMAKE_CURRENT_SOURCE_DIR}/assets/launcher_icon.jpg
+    ICON  ${GL_ICON}
     ROMFS ${CMAKE_CURRENT_SOURCE_DIR}/romfs)

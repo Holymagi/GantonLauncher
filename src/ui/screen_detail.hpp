@@ -44,6 +44,7 @@ private:
     int gameIdx_ = 0;
     int subTab_ = 0;        // 0 = Aktivitas, 1 = Galeri, 2 = Pembaruan, 3 = Info Game
     GameStatus curStatus_ = GameStatus::NroMissing;
+    bool otaManaged_ = true;
 
     // Focus navigation zones:
     // zone 0: Action row (col 0 = MAIN, col 1 = Controller/ASI, col 2 = Settings)

@@ -7,6 +7,7 @@
 #include "ui/icons.hpp"
 
 #include <SDL2/SDL_image.h>
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 
@@ -140,7 +141,43 @@ SDL_Surface* rasterColor(int size, float cornerRadius, F shader) {
     return s;
 }
 
-constexpr float kCoverRadius = 0.08f;
+using art::kCoverRadius;
+
+// Shrinks `src` (consumed) to w x h from the given crop. Halves repeatedly first, because a
+// single bilinear step skips source pixels and shimmers when the artwork is much larger.
+SDL_Surface* downscale(SDL_Surface* src, SDL_Rect crop, int w, int h) {
+    while (crop.w >= w * 2 && crop.h >= h * 2) {
+        SDL_Surface* half = SDL_CreateRGBSurfaceWithFormat(0, crop.w / 2, crop.h / 2, 32,
+                                                           SDL_PIXELFORMAT_RGBA32);
+        if (!half) break;
+        SDL_Rect hr{0, 0, half->w, half->h};
+        if (SDL_SoftStretchLinear(src, &crop, half, &hr) != 0) {
+            SDL_FreeSurface(half);
+            break;
+        }
+        SDL_FreeSurface(src);
+        src = half;
+        crop = hr;
+    }
+    SDL_Surface* dst = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_RGBA32);
+    if (dst) {
+        SDL_Rect dr{0, 0, w, h};
+        if (SDL_SoftStretchLinear(src, &crop, dst, &dr) != 0) {
+            SDL_SetSurfaceBlendMode(src, SDL_BLENDMODE_NONE);
+            SDL_BlitScaled(src, &crop, dst, &dr);
+        }
+    }
+    SDL_FreeSurface(src);
+    return dst;
+}
+
+SDL_Surface* loadRgba(const std::string& path) {
+    SDL_Surface* raw = IMG_Load(path.c_str());
+    if (!raw) return nullptr;
+    SDL_Surface* src = SDL_ConvertSurfaceFormat(raw, SDL_PIXELFORMAT_RGBA32, 0);
+    SDL_FreeSurface(raw);
+    return src;
+}
 
 // ---------------------------------------------------------------- icon SDFs
 
@@ -563,24 +600,30 @@ RGB heroScene(V2 p, int style, float aspectX, float px) {
     return c;
 }
 
-void applyHeroObsidianFade(SDL_Surface* dst) {
+// Photo artwork keeps its right-hand subject bright: the scrim sits under the text column on the
+// left, and only the lower part dissolves behind the tiles. Procedural scenes fade on both flanks.
+void applyHeroObsidianFade(SDL_Surface* dst, bool artwork) {
     if (!dst) return;
     const RGB obs{9, 14, 17};
     for (int y = 0; y < dst->h; ++y) {
-        float v = y / (float)std::max(1, dst->h - 1);
-        float botFade = smooth(0.42f, 0.98f, v);
-        float topFade = (1.f - smooth(0.0f, 0.14f, v)) * 0.45f;
+        const float v = y / (float)std::max(1, dst->h - 1);
+        const float botFade = artwork ? smooth(0.54f, 0.98f, v) : smooth(0.42f, 0.98f, v);
+        const float topFade = (1.f - smooth(0.0f, 0.14f, v)) * (artwork ? 0.30f : 0.45f);
         uint8_t* row = (uint8_t*)dst->pixels + y * dst->pitch;
         for (int x = 0; x < dst->w; ++x) {
-            float u = x / (float)std::max(1, dst->w - 1);
-            // Darken left & right flanks so hero typography and emerald ambient glow blend seamlessly
-            float leftFade  = (1.f - smooth(0.0f, 0.28f, u)) * 0.72f;
-            float rightFade = smooth(0.74f, 1.0f, u) * 0.68f;
-            float k = clampf(std::fmax(botFade, std::fmax(topFade, std::fmax(leftFade, rightFade))), 0.f, 1.f);
+            const float u = x / (float)std::max(1, dst->w - 1);
+            const float leftFade = artwork ? (1.f - smooth(0.10f, 0.56f, u)) * 0.86f
+                                           : (1.f - smooth(0.0f, 0.28f, u)) * 0.72f;
+            const float rightFade = artwork ? smooth(0.93f, 1.0f, u) * 0.30f
+                                            : smooth(0.74f, 1.0f, u) * 0.68f;
+            // Multiplying the remaining light keeps overlapping fades free of visible seams.
+            const float keep = (1.f - botFade) * (1.f - topFade) * (1.f - leftFade) *
+                               (1.f - rightFade);
+            const float k = clampf(1.f - keep, 0.f, 1.f);
             row[x * 4 + 0] = (uint8_t)mixf(row[x * 4 + 0], obs.r, k);
             row[x * 4 + 1] = (uint8_t)mixf(row[x * 4 + 1], obs.g, k);
             row[x * 4 + 2] = (uint8_t)mixf(row[x * 4 + 2], obs.b, k);
-            row[x * 4 + 3] = (uint8_t)((1.f - botFade * 0.96f) * 255.f + 0.5f);
+            row[x * 4 + 3] = (uint8_t)((1.f - botFade) * 255.f + 0.5f);
         }
     }
 }
@@ -628,22 +671,12 @@ SDL_Texture* buildCover(SDL_Renderer* ren, int style, int size) {
 }
 
 SDL_Texture* loadUserCover(SDL_Renderer* ren, const std::string& path, int size) {
-    SDL_Surface* raw = IMG_Load(path.c_str());
-    if (!raw) return nullptr;
-    SDL_Surface* src = SDL_ConvertSurfaceFormat(raw, SDL_PIXELFORMAT_RGBA32, 0);
-    SDL_FreeSurface(raw);
+    SDL_Surface* src = loadRgba(path);
     if (!src) return nullptr;
-
-    SDL_Surface* dst = SDL_CreateRGBSurfaceWithFormat(0, size, size, 32, SDL_PIXELFORMAT_RGBA32);
-    if (!dst) {
-        SDL_FreeSurface(src);
-        return nullptr;
-    }
-    int side = src->w < src->h ? src->w : src->h;
-    SDL_Rect sr{(src->w - side) / 2, (src->h - side) / 2, side, side};
-    SDL_Rect dr{0, 0, size, size};
-    if (SDL_SoftStretchLinear(src, &sr, dst, &dr) != 0) SDL_BlitScaled(src, &sr, dst, &dr);
-    SDL_FreeSurface(src);
+    const int side = std::min(src->w, src->h);
+    SDL_Surface* dst =
+        downscale(src, {(src->w - side) / 2, (src->h - side) / 2, side, side}, size, size);
+    if (!dst) return nullptr;
 
     const float inv = 1.f / size;
     for (int y = 0; y < size; ++y) {
@@ -651,10 +684,6 @@ SDL_Texture* loadUserCover(SDL_Renderer* ren, const std::string& path, int size)
         for (int x = 0; x < size; ++x) {
             V2 p{(x + 0.5f) * inv, (y + 0.5f) * inv};
             float m = cov(sdBox(p, {0.5f, 0.5f}, {0.5f, 0.5f}, kCoverRadius), inv);
-            float sh = smooth(0.45f, 1.0f, p.y) * kShadeAmount;
-            row[x * 4 + 0] = (uint8_t)mixf(row[x * 4 + 0], kShadeColor.r, sh);
-            row[x * 4 + 1] = (uint8_t)mixf(row[x * 4 + 1], kShadeColor.g, sh);
-            row[x * 4 + 2] = (uint8_t)mixf(row[x * 4 + 2], kShadeColor.b, sh);
             row[x * 4 + 3] = (uint8_t)(row[x * 4 + 3] * m);
         }
     }
@@ -677,25 +706,16 @@ SDL_Texture* buildHero(SDL_Renderer* ren, int style, int w, int h) {
             row[x * 4 + 3] = 255;
         }
     }
-    applyHeroObsidianFade(s);
+    applyHeroObsidianFade(s, false);
     return toTexture(ren, s);
 }
 
 SDL_Texture* loadUserHero(SDL_Renderer* ren, const std::string& path, int w, int h) {
-    SDL_Surface* raw = IMG_Load(path.c_str());
-    if (!raw) return nullptr;
-    SDL_Surface* src = SDL_ConvertSurfaceFormat(raw, SDL_PIXELFORMAT_RGBA32, 0);
-    SDL_FreeSurface(raw);
+    SDL_Surface* src = loadRgba(path);
     if (!src) return nullptr;
 
-    SDL_Surface* dst = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_RGBA32);
-    if (!dst) {
-        SDL_FreeSurface(src);
-        return nullptr;
-    }
-
-    float dstAspect = (float)w / (float)std::max(1, h);
-    float srcAspect = (float)src->w / (float)std::max(1, src->h);
+    const float dstAspect = (float)w / (float)std::max(1, h);
+    const float srcAspect = (float)src->w / (float)std::max(1, src->h);
     SDL_Rect sr{0, 0, src->w, src->h};
     if (srcAspect > dstAspect) {
         sr.w = std::max(1, (int)std::lround(src->h * dstAspect));
@@ -704,12 +724,9 @@ SDL_Texture* loadUserHero(SDL_Renderer* ren, const std::string& path, int w, int
         sr.h = std::max(1, (int)std::lround(src->w / dstAspect));
         sr.y = (src->h - sr.h) / 2;
     }
-    SDL_Rect dr{0, 0, w, h};
-    if (SDL_SoftStretchLinear(src, &sr, dst, &dr) != 0) SDL_BlitScaled(src, &sr, dst, &dr);
-    SDL_FreeSurface(src);
-
-    applyHeroObsidianFade(dst);
-    return toTexture(ren, dst);
+    SDL_Surface* dst = downscale(src, sr, w, h);
+    applyHeroObsidianFade(dst, true);
+    return dst ? toTexture(ren, dst) : nullptr;
 }
 
 } // namespace art

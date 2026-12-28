@@ -500,7 +500,7 @@ void Renderer::texture(SDL_Texture* t, const SDL_FRect& dst, Color mod) {
     SDL_RenderCopyF(ren_, t, nullptr, &dst);
 }
 
-void Renderer::textureCover(SDL_Texture* t, const SDL_FRect& dst, Color mod) {
+void Renderer::textureCover(SDL_Texture* t, const SDL_FRect& dst, Color mod, float focalY) {
     if (!t || dst.w <= 0 || dst.h <= 0) return;
     int tw = 0, th = 0;
     if (SDL_QueryTexture(t, nullptr, nullptr, &tw, &th) != 0 || tw <= 0 || th <= 0) {
@@ -516,7 +516,7 @@ void Renderer::textureCover(SDL_Texture* t, const SDL_FRect& dst, Color mod) {
         src.w = cropW;
     } else if (srcAspect < dstAspect) {
         int cropH = std::max(1, (int)std::lround(tw / dstAspect));
-        src.y = (th - cropH) / 2;
+        src.y = (int)std::lround((th - cropH) * clampf(focalY, 0.f, 1.f));
         src.h = cropH;
     }
     SDL_SetTextureColorMod(t, mod.r, mod.g, mod.b);

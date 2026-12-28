@@ -71,7 +71,10 @@ public:
     void vGradient(const SDL_FRect& r, Color top, Color bottom);
     void hGradient(const SDL_FRect& r, Color left, Color right);
     void texture(SDL_Texture* t, const SDL_FRect& dst, Color mod = Color());
-    void textureCover(SDL_Texture* t, const SDL_FRect& dst, Color mod = Color());
+    // Aspect-preserving crop-to-fill. `focalY` picks the kept band when the source is taller than
+    // `dst`: 0 = top, 0.5 = centre, 1 = bottom.
+    void textureCover(SDL_Texture* t, const SDL_FRect& dst, Color mod = Color(),
+                      float focalY = 0.5f);
 
     // Cached obsidian + ambient radial glow background (zero CPU per-pixel work per frame).
     // `glowPct`: 0 = off, 60 = default medium, 100 = high.

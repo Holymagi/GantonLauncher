@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/theme.hpp"
+#include "ui/i18n.hpp"
+
+using i18n::L;
 
 namespace {
 
@@ -113,7 +116,7 @@ const char* themeDisplayName(ThemeId id) {
         case ThemeId::GroveGreen:      return "Grove Emerald";
         case ThemeId::LosSantosSunset: return "Los Santos Sunset";
         case ThemeId::ViceNeon:        return "Vice Neon";
-        case ThemeId::StealthDark:     return "Obsidian Murni";
+        case ThemeId::StealthDark:     return L("Obsidian Murni", "Pure Obsidian");
         case ThemeId::CrimsonRed:      return "Crimson Red";
         case ThemeId::Count:           break;
     }

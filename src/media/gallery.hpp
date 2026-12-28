@@ -11,8 +11,6 @@
 struct PhotoEntry {
     std::string path;
     std::string filename;
-    std::string dateLabel;    // e.g. "25 Des 2026"
-    std::string timeLabel;    // e.g. "22:50"
     int yearMonth = 0;        // YYYY * 100 + MM (for Bulan | Semua Foto filter)
     int64_t sizeBytes = 0;
     int64_t mtime = 0;
@@ -40,7 +38,9 @@ public:
     bool dirExists() const { return dirExists_; }
     const std::vector<PhotoEntry>& photos() const { return photos_; }
     int latestYearMonth() const { return latestYearMonth_; }
-    const std::string& latestDateLabel() const { return latestDateLabel_; }
+    std::string latestDateLabel() const { return dateLabel(latestTime_); }
+    // "25 Des 2026" / "25 Dec 2026" in the active UI language, empty when unknown.
+    static std::string dateLabel(int64_t mtime);
 
     // Toggles favorite flag on `photoIdx` and persists atomically to launcher config folder.
     bool toggleFavorite(size_t photoIdx);
@@ -71,7 +71,7 @@ private:
     std::vector<PhotoEntry> photos_;
     std::unordered_set<std::string> favNames_;
     int latestYearMonth_ = 0;
-    std::string latestDateLabel_;
+    int64_t latestTime_ = 0;
 
     std::list<std::string> lruOrder_;
     std::unordered_map<std::string, ThumbNode> thumbCache_;

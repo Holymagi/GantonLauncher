@@ -8,7 +8,7 @@ static Lang s_lang = Lang::ID;
 // { Indonesian, English }
 static const char* const kStrings[(int)S::Count][2] = {
     /* FullRam          */ {"FULL RAM", "FULL RAM"},
-    /* AppletMode       */ {"APPLET MODE \xE2\x80\x94 HOLD R ON A GAME", "APPLET MODE \xE2\x80\x94 HOLD R ON A GAME"},
+    /* AppletMode       */ {"APPLET MODE \xE2\x80\x94 TAHAN R SAAT BUKA GAME", "APPLET MODE \xE2\x80\x94 HOLD R ON A GAME"},
     /* Free             */ {"FREE", "FREE"},
     /* Play             */ {"MAINKAN", "PLAY"},
     /* CheckUpdate      */ {"CEK UPDATE", "CHECK UPDATE"},
@@ -336,6 +336,16 @@ static const char* const kStrings[(int)S::Count][2] = {
 
 void setLang(Lang l) { s_lang = l; }
 Lang lang() { return s_lang; }
+
+const char* monthShort(int mon) {
+    static const char* const kMonths[12][2] = {
+        {"Jan", "Jan"}, {"Feb", "Feb"}, {"Mar", "Mar"}, {"Apr", "Apr"},
+        {"Mei", "May"}, {"Jun", "Jun"}, {"Jul", "Jul"}, {"Agu", "Aug"},
+        {"Sep", "Sep"}, {"Okt", "Oct"}, {"Nov", "Nov"}, {"Des", "Dec"},
+    };
+    if (mon < 0 || mon > 11) mon = 0;
+    return kMonths[mon][(int)s_lang];
+}
 
 const char* tr(S s) {
     int i = (int)s;

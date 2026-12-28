@@ -130,4 +130,12 @@ void setLang(Lang l);
 Lang lang();
 const char* tr(S s);
 
+// Side-by-side literal pair, resolved at call time so a language switch takes effect on the
+// next frame. Never cache the result in a `static` table or a long-lived member.
+__attribute__((format_arg(1), format_arg(2)))
+inline const char* L(const char* id, const char* en) { return lang() == Lang::EN ? en : id; }
+
+// Abbreviated month name for tm_mon (0..11) in the active language.
+const char* monthShort(int mon);
+
 } // namespace i18n

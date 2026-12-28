@@ -87,9 +87,9 @@ void drawTopBar(Renderer& r, const DashCtx& ctx, TopBarModel& model);
 
 // ---- FooterBar ----
 enum class FooterVariant {
-    Default,      // "v0.4.0 • Ganton Project"
-    SettingsGpl,  // "GPL-3.0 • v0.4.0 • Ganton Project"
-    DeviceFps,    // "UI: XX FPS • v0.4.0 • Ganton Project"
+    Default,      // "vX.Y.Z • Ganton Project"
+    SettingsGpl,  // "GPL-3.0 • vX.Y.Z • Ganton Project"
+    DeviceFps,    // "UI: XX FPS • vX.Y.Z • Ganton Project"
 };
 
 struct FooterItem {
@@ -102,6 +102,11 @@ struct FooterItem {
 void drawFooterBar(Renderer& r, const DashCtx& ctx, std::vector<FooterItem>& items,
                    FooterVariant variant = FooterVariant::Default);
 int  hitFooterBar(const std::vector<FooterItem>& items, float x, float y);
+
+// ---- Hero banner ----
+// Draws the current hero (cross-fading from the previous one) cropped to `rc` without distortion.
+// `focalY`: which vertical part survives the crop, 0 = top.
+void drawHeroBanner(Renderer& r, const DashCtx& ctx, const SDL_FRect& rc, float focalY = 0.f);
 
 // ---- GlassCard & Focus Ring ----
 void drawFocusRing(Renderer& r, const SDL_FRect& rc, float radius, float alpha, ThemeId theme);
@@ -117,6 +122,8 @@ enum class BadgeTone {
     Blue,          // translucent sky blue + blue text/border
     Neutral,       // dark slate glass + soft grey-white text
 };
+
+BadgeTone statusTone(GameStatus s); // one colour per game status, shared by all screens
 
 float measureBadgePill(Renderer& r, const std::string& text, int fontSize = 13,
                        bool withDot = false, bool withIcon = false);

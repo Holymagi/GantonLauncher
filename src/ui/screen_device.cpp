@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/screen_device.hpp"
+#include "ui/i18n.hpp"
 
 #include "util/fs.hpp"
 
@@ -7,6 +8,8 @@
 
 #include <algorithm>
 #include <cstdio>
+
+using i18n::L;
 
 namespace {
 
@@ -136,7 +139,7 @@ void DeviceCheckScreen::draw(Renderer& r, const DashCtx& ctx) {
     ui::drawGlassCard(r, ctx, leftCard, 14.f);
 
     r.texture(ctx.icons.get(Icon::Cpu), {leftCard.x + 18.f, leftCard.y + 16.f, 18.f, 18.f}, kMuted);
-    r.text("INFO PERANGKAT", leftCard.x + 42.f, leftCard.y + 25.f, 15, kWhite, true);
+    r.text(L("INFO PERANGKAT", "DEVICE INFO"), leftCard.x + 42.f, leftCard.y + 25.f, 15, kWhite, true);
 
     // Environment Verdict Banner (HARD LOCK: liveClockAvailable == false -> NEVER REAL SWITCH!)
     const bool isEmuOrNoClk = hw.isEmulator || !hw.liveClockAvailable;
@@ -148,7 +151,8 @@ void DeviceCheckScreen::draw(Renderer& r, const DashCtx& ctx) {
 
         std::string head = "REAL SWITCH  \xE2\x80\xA2  " + hw.skuName;
         r.textFit(head, envBox.x + 31.f, envBox.y + 20.f, 15, kWhite, envBox.w - 44.f, true);
-        r.textFit("Perangkat keras Switch terverifikasi (Aman dari Exosphere/Incognito)",
+        r.textFit(L("Perangkat keras Switch terverifikasi (Aman dari Exosphere/Incognito)",
+                    "Verified Switch hardware (works with Exosphere/Incognito)"),
                   envBox.x + 18.f, envBox.y + 43.f, 12, kEmeraldSoft.withAlpha(0.90f),
                   envBox.w - 34.f);
     } else {
@@ -160,7 +164,8 @@ void DeviceCheckScreen::draw(Renderer& r, const DashCtx& ctx) {
         if (!hw.emulatorHint.empty()) head += "  \xE2\x80\xA2  " + hw.emulatorHint;
         r.textFit(head, envBox.x + 31.f, envBox.y + 20.f, 15, Color(254, 218, 138, 255),
                   envBox.w - 44.f, true);
-        r.textFit("Clock hardware N/A atau Emulator terdeteksi. Dukungan resmi untuk Switch asli.",
+        r.textFit(L("Clock hardware N/A atau Emulator terdeteksi. Dukungan resmi untuk Switch asli.",
+                    "Hardware clock N/A or emulator detected. Official support covers real Switch consoles."),
                   envBox.x + 18.f, envBox.y + 43.f, 12, kWhite.withAlpha(0.88f), envBox.w - 34.f);
     }
 
@@ -185,7 +190,7 @@ void DeviceCheckScreen::draw(Renderer& r, const DashCtx& ctx) {
     };
 
     // 1. Versi HorizonOS
-    drawKvRow("Versi HorizonOS", hw.hosVersion, kWhite);
+    drawKvRow(L("Versi HorizonOS", "HorizonOS Version"), hw.hosVersion, kWhite);
 
     // 2. CFW / Atmosphere
     std::string cfwStr = hw.hasAtmosphere
@@ -205,8 +210,8 @@ void DeviceCheckScreen::draw(Renderer& r, const DashCtx& ctx) {
     }
 
     // 4. Mode Memori
-    drawKvRow("Mode Memori",
-              hw.fullRam ? "FULL RAM (Title Takeover)" : "APPLET MODE (Tahan R)",
+    drawKvRow(L("Mode Memori", "Memory Mode"),
+              hw.fullRam ? "FULL RAM (Title Takeover)" : L("APPLET MODE (Tahan R)", "APPLET MODE (Hold R)"),
               kWhite, true,
               hw.fullRam ? ui::BadgeTone::SolidEmerald : ui::BadgeTone::Red);
 
@@ -215,43 +220,48 @@ void DeviceCheckScreen::draw(Renderer& r, const DashCtx& ctx) {
     if (hw.batteryKnown) {
         char bbuf[40];
         std::snprintf(bbuf, sizeof(bbuf), "  \xE2\x80\xA2  %u%%%s", (unsigned)hw.batteryPct,
-                      hw.charging ? " (Mengisi)" : "");
+                      hw.charging ? L(" (Mengisi)", " (Charging)") : "");
         dispStr += bbuf;
     }
-    drawKvRow("Layar & Daya", dispStr, kWhite);
+    drawKvRow(L("Layar & Daya", "Display & Power"), dispStr, kWhite);
 
     // 6. Penyimpanan (sdmc:/)
     std::string sdStr = "N/A";
     if (hw.sdFreeGB >= 0.0 && hw.sdTotalGB > 0.0) {
         char sbuf[64];
-        std::snprintf(sbuf, sizeof(sbuf), "%.1f GB Bebas / %.1f GB", hw.sdFreeGB, hw.sdTotalGB);
+        std::snprintf(sbuf, sizeof(sbuf), L("%.1f GB Bebas / %.1f GB",
+                                            "%.1f GB Free / %.1f GB"), hw.sdFreeGB, hw.sdTotalGB);
         sdStr = sbuf;
     } else if (hw.sdFreeGB >= 0.0) {
         char sbuf[48];
-        std::snprintf(sbuf, sizeof(sbuf), "%.1f GB Bebas", hw.sdFreeGB);
+        std::snprintf(sbuf, sizeof(sbuf), L("%.1f GB Bebas", "%.1f GB Free"), hw.sdFreeGB);
         sdStr = sbuf;
     }
-    drawKvRow("Penyimpanan (sdmc:/)", sdStr, kWhite);
+    drawKvRow(L("Penyimpanan (sdmc:/)", "Storage (sdmc:/)"), sdStr, kWhite);
 
     // 7. Status Jaringan
-    drawKvRow("Status Jaringan", hw.wifiOnline ? "Wi-Fi Terhubung" : "Offline",
+    drawKvRow(L("Status Jaringan", "Network Status"), hw.wifiOnline ? L("Wi-Fi Terhubung",
+                                                   "Wi-Fi Connected") : "Offline",
               hw.wifiOnline ? kEmeraldSoft : kAmber);
 
     // 8. CarlNX (gta_sa.nro)
     if (hw.gtaNroInstalled) {
-        std::string v = hw.gtaNroVersion.empty() ? "v0.8.1 BETA"
+        std::string v = hw.gtaNroVersion.empty() ? "v?"
                                                  : ("v" + stripLeadingV(hw.gtaNroVersion));
-        drawKvRow("CarlNX (gta_sa.nro)", v + "  \xE2\x80\xA2  Terpasang", kEmeraldSoft);
+        drawKvRow("CarlNX (gta_sa.nro)", v + L("  \xE2\x80\xA2  Terpasang",
+                                               "  \xE2\x80\xA2  Installed"), kEmeraldSoft);
     } else {
-        drawKvRow("CarlNX (gta_sa.nro)", "Tidak Ditemukan", kRed);
+        drawKvRow("CarlNX (gta_sa.nro)", L("Tidak Ditemukan", "Not Found"), kRed);
     }
 
     // 9. CarlNX-ASI.nro
     if (hw.asiNroInstalled) {
-        std::string asiStr = hw.asiSymbolsPresent ? "Terpasang (+ Simbol)" : "Terpasang (Tanpa Simbol)";
+        std::string asiStr = hw.asiSymbolsPresent ? L("Terpasang (+ Simbol)",
+                                                      "Installed (+ Symbols)") : L("Terpasang (Tanpa Simbol)",
+                                                                               "Installed (No Symbols)");
         drawKvRow("CarlNX-ASI.nro", asiStr, hw.asiSymbolsPresent ? kEmeraldSoft : kAmber);
     } else {
-        drawKvRow("CarlNX-ASI.nro", "Tidak Terpasang", kMuted);
+        drawKvRow("CarlNX-ASI.nro", L("Tidak Terpasang", "Not Installed"), kMuted);
     }
 
     // =========================================================================
@@ -260,25 +270,28 @@ void DeviceCheckScreen::draw(Renderer& r, const DashCtx& ctx) {
     const SDL_FRect cardA{640.f, 74.f, 604.f, 224.f};
     ui::drawGlassCard(r, ctx, cardA, 14.f);
 
-    r.text("VERIFIKASI INSTALASI CARLNX", cardA.x + 18.f, cardA.y + 24.f, 15, kWhite, true);
+    r.text(L("VERIFIKASI INSTALASI CARLNX",
+             "CARLNX INSTALL VERIFICATION"), cardA.x + 18.f, cardA.y + 24.f, 15, kWhite, true);
     r.text("carlnx_install.log", cardA.x + cardA.w - 18.f, cardA.y + 24.f, 12, kMuted, false,
            HAlign::Right);
 
     Color vCol = kAmber;
     Color vBg(56, 38, 14, 210);
     Icon vIcon = Icon::Warn;
-    std::string vHead = "INSTALASI MANUAL / LOG TIDAK ADA";
-    std::string vSub  = "carlnx_install.log tidak ditemukan (verifikasi otomatis dilewati).";
+    std::string vHead = L("INSTALASI MANUAL / LOG TIDAK ADA", "MANUAL INSTALL / NO LOG");
+    std::string vSub  = L("carlnx_install.log tidak ditemukan (verifikasi otomatis dilewati).",
+                          "carlnx_install.log not found (automatic verification skipped).");
 
     switch (inst.verdict) {
         case InstallVerdict::Clean:
             vCol = kEmerald;
             vBg = Color(12, 54, 34, 212);
             vIcon = Icon::Check;
-            vHead = "INSTALASI TERVERIFIKASI";
-            vSub = "Semua file data game cocok dengan installer otomatis.";
+            vHead = L("INSTALASI TERVERIFIKASI", "INSTALL VERIFIED");
+            vSub = L("Semua file data game cocok dengan installer otomatis.",
+                     "All game data files match the automatic installer.");
             if (!inst.platformDetected.empty()) {
-                vSub = "Sumber: " + inst.platformDetected +
+                vSub = L("Sumber: ", "Source: ") + inst.platformDetected +
                        (inst.installerVersion.empty() ? "" : ("  \xE2\x80\xA2  Installer " + inst.installerVersion));
             }
             break;
@@ -286,17 +299,19 @@ void DeviceCheckScreen::draw(Renderer& r, const DashCtx& ctx) {
             vCol = kAmber;
             vBg = Color(58, 40, 14, 215);
             vIcon = Icon::Warn;
-            vHead = "MODIFIKASI TERDETEKSI (DWYOR)";
+            vHead = L("MODIFIKASI TERDETEKSI (DWYOR)", "MODIFICATIONS DETECTED (DWYOR)");
             vSub = (!inst.modFindings.empty() && inst.modFindings != "NONE")
-                       ? ("Temuan: " + inst.modFindings)
-                       : "File aset berbeda dari dump bersih PC v1.0.";
+                       ? (L("Temuan: ", "Findings: ") + inst.modFindings)
+                       : L("File aset berbeda dari dump bersih PC v1.0.",
+                           "Asset files differ from a clean PC v1.0 dump.");
             break;
         case InstallVerdict::Pirated:
             vCol = kRed;
             vBg = Color(78, 18, 24, 220);
             vIcon = Icon::Cross;
-            vHead = "TERDETEKSI BAJAKAN \xE2\x80\x94 TANPA DUKUNGAN";
-            vSub = inst.piracyFindings.empty() ? "Gunakan salinan asli GTA: SA PC v1.0 (BYOA)."
+            vHead = L("TERDETEKSI BAJAKAN \xE2\x80\x94 TANPA DUKUNGAN", "PIRACY DETECTED \xE2\x80\x94 NO SUPPORT");
+            vSub = inst.piracyFindings.empty() ? L("Gunakan salinan asli GTA: SA PC v1.0 (BYOA).",
+                                                   "Use a genuine copy of GTA: SA PC v1.0 (BYOA).")
                                                : inst.piracyFindings;
             break;
         case InstallVerdict::LogMissing:
@@ -330,29 +345,29 @@ void DeviceCheckScreen::draw(Renderer& r, const DashCtx& ctx) {
     std::string strmVal;
     Color strmCol = kEmeraldSoft;
     if (inst.logPresent && !inst.streamsVerified.empty()) {
-        strmVal = inst.streamsVerified + " file";
+        strmVal = inst.streamsVerified + L(" file", " files");
     } else {
         char sbuf[40];
-        std::snprintf(sbuf, sizeof(sbuf), "%d / 16 file", inst.liveStreamsCount);
+        std::snprintf(sbuf, sizeof(sbuf), L("%d / 16 file", "%d / 16 files"), inst.liveStreamsCount);
         strmVal = sbuf;
         if (inst.liveStreamsCount < 16) strmCol = (inst.liveStreamsCount > 0) ? kAmber : kRed;
     }
-    r.text("Cek audio/streams/", cell1.x + 14.f, cell1.y + 17.f, 12, kMuted);
+    r.text(L("Cek audio/streams/", "audio/streams/ check"), cell1.x + 14.f, cell1.y + 17.f, 12, kMuted);
     r.textFit(strmVal, cell1.x + 14.f, cell1.y + 37.f, 14, strmCol, cellW - 28.f, true);
 
-    std::string modeVal = "MANUAL  \xE2\x80\xA2  TANPA LOG";
+    std::string modeVal = L("MANUAL  \xE2\x80\xA2  TANPA LOG", "MANUAL  \xE2\x80\xA2  NO LOG");
     Color modeCol = kAmber;
     if (inst.verdict == InstallVerdict::Clean) {
-        modeVal = "OTOMATIS  \xE2\x80\xA2  VALID";
+        modeVal = L("OTOMATIS  \xE2\x80\xA2  VALID", "AUTOMATIC  \xE2\x80\xA2  VALID");
         modeCol = kEmeraldSoft;
     } else if (inst.verdict == InstallVerdict::Modded) {
         modeVal = "MODDED  \xE2\x80\xA2  DWYOR";
         modeCol = kAmber;
     } else if (inst.verdict == InstallVerdict::Pirated) {
-        modeVal = "BAJAKAN  \xE2\x80\xA2  DITOLAK";
+        modeVal = L("BAJAKAN  \xE2\x80\xA2  DITOLAK", "PIRATED  \xE2\x80\xA2  REJECTED");
         modeCol = kRed;
     }
-    r.text("Mode Instalasi", cell2.x + 14.f, cell2.y + 17.f, 12, kMuted);
+    r.text(L("Mode Instalasi", "Install Mode"), cell2.x + 14.f, cell2.y + 17.f, 12, kMuted);
     r.textFit(modeVal, cell2.x + 14.f, cell2.y + 37.f, 14, modeCol, cellW - 28.f, true);
 
     // Install log path strip
@@ -368,17 +383,18 @@ void DeviceCheckScreen::draw(Renderer& r, const DashCtx& ctx) {
     const SDL_FRect cardB{640.f, 310.f, 604.f, 316.f};
     ui::drawGlassCard(r, ctx, cardB, 14.f);
 
-    r.text("LAPORAN FPS & SESI TERAKHIR CARLNX", cardB.x + 18.f, cardB.y + 23.f, 15, kWhite, true);
+    r.text(L("LAPORAN FPS & SESI TERAKHIR CARLNX",
+             "CARLNX LAST SESSION & FPS REPORT"), cardB.x + 18.f, cardB.y + 23.f, 15, kWhite, true);
 
-    const char* exitLbl = "BELUM ADA LOG";
+    const char* exitLbl = L("BELUM ADA LOG", "NO LOG YET");
     ui::BadgeTone exitTone = ui::BadgeTone::Neutral;
     switch (fps.exitKind) {
         case SessionExitKind::CleanExit:
-            exitLbl = "STABIL \xE2\x80\xA2 0 CRASH";
+            exitLbl = L("STABIL \xE2\x80\xA2 0 CRASH", "STABLE \xE2\x80\xA2 0 CRASHES");
             exitTone = ui::BadgeTone::Emerald;
             break;
         case SessionExitKind::Incomplete:
-            exitLbl = "KELUAR PAKSA";
+            exitLbl = L("KELUAR PAKSA", "FORCE-CLOSED");
             exitTone = ui::BadgeTone::Amber;
             break;
         case SessionExitKind::CrashFatal:
@@ -398,13 +414,14 @@ void DeviceCheckScreen::draw(Renderer& r, const DashCtx& ctx) {
         int h = fps.durationSec / 3600;
         int m = (fps.durationSec % 3600) / 60;
         int s = fps.durationSec % 60;
-        if (h > 0) std::snprintf(dbuf, sizeof(dbuf), "%dj %dm %dd", h, m, s);
-        else std::snprintf(dbuf, sizeof(dbuf), "%dm %dd", m, s);
+        if (h > 0) std::snprintf(dbuf, sizeof(dbuf), L("%dj %dm %dd", "%dh %dm %ds"), h, m, s);
+        else std::snprintf(dbuf, sizeof(dbuf), L("%dm %dd", "%dm %ds"), m, s);
         durStr = dbuf;
     }
     std::string verStr = fps.carlnxVersion.empty() ? "--" : fps.carlnxVersion;
     const char* logName = (fps.logPresent && fps.usedPrevLog) ? "carlnx.prev.log" : "carlnx.log";
-    std::string subMeta = "Versi: " + verStr + "  \xE2\x80\xA2  Durasi: " + durStr +
+    std::string subMeta = L("Versi: ", "Version: ") + verStr + L("  \xE2\x80\xA2  Durasi: ",
+                                                 "  \xE2\x80\xA2  Duration: ") + durStr +
                           "  \xE2\x80\xA2  " + logName;
     r.textFit(subMeta, cardB.x + 18.f, cardB.y + 45.f, 12, kMuted, cardB.w - 36.f);
 
@@ -441,7 +458,7 @@ void DeviceCheckScreen::draw(Renderer& r, const DashCtx& ctx) {
     const float clkY = stY + stH + 10.f;
     SDL_FRect clkRow{cardB.x + 16.f, clkY, cardB.w - 32.f, 36.f};
     r.fillRoundRect(clkRow, 8.f, Color(255, 255, 255, 11));
-    r.text("Clock Sesi", clkRow.x + 14.f, clkRow.y + 18.f, 13, kMuted);
+    r.text(L("Clock Sesi", "Session Clocks"), clkRow.x + 14.f, clkRow.y + 18.f, 13, kMuted);
     if (fps.cpuMHz > 0) {
         char scb[64];
         std::snprintf(scb, sizeof(scb), "%d / %d / %d MHz (%s)", fps.cpuMHz,
@@ -471,16 +488,16 @@ void DeviceCheckScreen::draw(Renderer& r, const DashCtx& ctx) {
         }
         heapTxt = hbuf;
     }
-    r.text("Free Heap Terendah", hpBox.x + 12.f, hpBox.y + 18.f, 12, kMuted);
+    r.text(L("Free Heap Terendah", "Lowest Free Heap"), hpBox.x + 12.f, hpBox.y + 18.f, 12, kMuted);
     r.text(heapTxt, hpBox.x + hpBox.w - 12.f, hpBox.y + 18.f, 13, kWhite, true, HAlign::Right);
 
-    const char* slTxt = "Tidak Ada";
+    const char* slTxt = L("Tidak Ada", "None");
     Color slCol = kMuted;
     if (fps.salty == SaltyState::Active) {
-        slTxt = "Aktif";
+        slTxt = L("Aktif", "Active");
         slCol = kEmeraldSoft;
     } else if (fps.salty == SaltyState::DisabledIni) {
-        slTxt = "Mati (INI)";
+        slTxt = L("Mati (INI)", "Off (INI)");
         slCol = kAmber;
     }
     r.text("SaltyNX / NX-FPS", slBox.x + 12.f, slBox.y + 18.f, 12, kMuted);
@@ -499,14 +516,17 @@ void DeviceCheckScreen::draw(Renderer& r, const DashCtx& ctx) {
         r.texture(ctx.icons.get(Icon::Check), {sumBox.x + 12.f, sumBox.y + 12.f, 14.f, 14.f}, kEmerald);
         char cleanBuf[128];
         std::snprintf(cleanBuf, sizeof(cleanBuf),
-                      "Sesi bersih: 0 crash  \xE2\x80\xA2  %d [Pool] Full  \xE2\x80\xA2  failed: %d",
+                      L("Sesi bersih: 0 crash  \xE2\x80\xA2  %d [Pool] Full  \xE2\x80\xA2  failed: %d",
+                        "Clean session: 0 crashes  \xE2\x80\xA2  %d [Pool] Full  \xE2\x80\xA2  failed: %d"),
                       fps.poolFullCount, fps.failedAllocCount);
         r.textFit(cleanBuf, sumBox.x + 32.f, sumBox.y + 19.f, 12, kEmeraldSoft, sumBox.w - 44.f, true);
     } else {
         r.fillRoundRect(sumBox, 8.f, Color(255, 255, 255, 10));
         r.strokeRoundRect(sumBox, 8.f, 1.f, Color(255, 255, 255, 22));
-        const char* msg = !fps.logPresent ? "Belum ada sesi CarlNX tercatat di kartu SD."
-                                          : "Sesi terakhir ditutup paksa atau belum selesai.";
+        const char* msg = !fps.logPresent ? L("Belum ada sesi CarlNX tercatat di kartu SD.",
+                                              "No CarlNX session recorded on the SD card yet.")
+                                          : L("Sesi terakhir ditutup paksa atau belum selesai.",
+                                              "The last session was force-closed or has not finished.");
         r.textFit(msg, sumBox.x + 14.f, sumBox.y + 19.f, 12,
                   !fps.logPresent ? kMuted : kAmber, sumBox.w - 28.f);
     }
@@ -516,19 +536,21 @@ void DeviceCheckScreen::draw(Renderer& r, const DashCtx& ctx) {
     // =========================================================================
     const float tipY = 647.f;
     r.texture(ctx.icons.get(Icon::Camera), {38.f, tipY - 8.f, 16.f, 16.f}, pal.accentSoft);
-    r.text("Tekan tombol Capture di Switch untuk 1 screenshot laporan bug lengkap.",
+    r.text(L("Tekan tombol Capture di Switch untuk 1 screenshot laporan bug lengkap.",
+             "Press the Capture button for a complete one-screenshot bug report."),
            62.f, tipY, 13, kMuted, false);
-    r.text("Privasi Aman: Tanpa Serial / MAC / IP / Hash Mesin",
+    r.text(L("Privasi Aman: Tanpa Serial / MAC / IP / Hash Mesin",
+             "Privacy-safe: no serial / MAC / IP / machine hash"),
            1242.f, tipY, 13, Color(235, 174, 68, 255), true, HAlign::Right);
 
     // Chrome
     topBar_.isHomeTabs = false;
-    topBar_.breadcrumbs = {"Beranda", "Cek Perangkat"};
+    topBar_.breadcrumbs = {L("Beranda", "Home"), L("Cek Perangkat", "Device Check")};
     ui::drawTopBar(r, ctx, topBar_);
 
     footerItems_.clear();
-    footerItems_.push_back({Btn::Y, "Cek Ulang", (int)DeviceCmd::Refresh});
-    footerItems_.push_back({Btn::X, "Ekspor Log", (int)DeviceCmd::ExportLog});
-    footerItems_.push_back({Btn::B, "Kembali", (int)DeviceCmd::Back});
+    footerItems_.push_back({Btn::Y, L("Cek Ulang", "Check Again"), (int)DeviceCmd::Refresh});
+    footerItems_.push_back({Btn::X, L("Ekspor Log", "Export Log"), (int)DeviceCmd::ExportLog});
+    footerItems_.push_back({Btn::B, L("Kembali", "Back"), (int)DeviceCmd::Back});
     ui::drawFooterBar(r, ctx, footerItems_, ui::FooterVariant::DeviceFps);
 }

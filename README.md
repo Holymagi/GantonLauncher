@@ -6,9 +6,11 @@ Open-source (`GPL-3.0-or-later`, strictly **BYOA — Bring Your Own Assets**) na
 
 ## Supported Slots
 1. **CarlNX** — *GTA: San Andreas (PC v1.0)* (`sdmc:/switch/CarlNX/gta_sa.nro` + optional ASI Loader in `sdmc:/switch/CarlNX-ASI/CarlNX-ASI.nro` with paired `gta_sa.elf.symbols.txt`)
-2. **Super3DX+NX** — *WMMT 3DX+* (`sdmc:/switch/Super3DXPlus-NX/Super3DXPlus-NX.nro`)
-3. **reborn3DX+** — Upcoming Project Ganton slot (`sdmc:/switch/reborn3DXPlus/reborn3DXPlus.nro`)
-4. **+ Game Custom** — User-added homebrew `.nro` entries in `sdmc:/switch/GantonLauncher/custom/`
+2. **GTA: Vice City** — *reVC*, installed manually (`sdmc:/switch/reVC/reVC.nro`)
+3. **GTA III** — *re3*, installed manually (`sdmc:/switch/gta3-nx/gta3-nx.nro`, or `sdmc:/switch/re3/re3.nro` if the first is absent)
+4. **Super3DX+NX** — *WMMT 3DX+* (`sdmc:/switch/Super3DXPlus-NX/Super3DXPlus-NX.nro`)
+5. **reborn3DX+** — Upcoming Project Ganton slot (`sdmc:/switch/reborn3DXPlus/reborn3DXPlus.nro`)
+6. **+ Game Custom** — User-added homebrew `.nro` entries in `sdmc:/switch/GantonLauncher/custom/`
 
 ## Key Features (v0.4.0 Full UI Overhaul)
 - **SteamOS + Nintendo Switch Native 16:9 Glassmorphic UI:** Cached obsidian + ambient emerald glow renderer (`60 FPS` on handheld Switch), unified `TopBar` (`L/R` Home tabs & sub-screen breadcrumbs + hardware status pill) and `FooterBar` (color-coded Switch prompts).
@@ -17,6 +19,14 @@ Open-source (`GPL-3.0-or-later`, strictly **BYOA — Bring Your Own Assets**) na
 - **Fullscreen Photo Gallery (`Beranda > Galeri`):** Collapsible left sidebar (`Y Sidebar`: `Semua Foto`, `Favorit`, `Terbaru`, `Kamera CJ`, `Screenshot`, and `Los Santos / San Fierro / Las Venturas` albums), 4-column responsive grid, read-only 16-slot LRU thumbnail cache, local favorites overlay, and 720p VRAM-safe lightbox.
 - **Fullscreen 2-Column Device Diagnostics (`Beranda > Cek Perangkat`):** 1x Switch Capture bug-report dashboard (`INFO PERANGKAT`, `VERIFIKASI INSTALASI CARLNX`, and `LAPORAN FPS & SESI TERAKHIR CARLNX`) with strict live clock (`clkrst`) emulator detection (`EMULATOR / CLOCK N/A`) and privacy-safe log export.
 - **Fullscreen Split-Screen Settings (8 Submenus):** `Umum`, `Tampilan & Tema` (`Grove Emerald`, `Vice Neon`, `Obsidian Murni`), `Audio & Musik`, `Penyimpanan & BYOA` (microSD bar, BYOA/Save/Cache sizes, save backup), `Pembaruan Otomatis` (SHA-256 verified GitHub Releases updater), `Data & Log` (integrated BYOA health & log exporter), `Mode Mod (ASI)` (`CarlNX-ASI/` `.asi` script manager), and `Tentang & Lisensi` (GPL-3.0 credits, Discord & Tako QR, anti-scam notice).
+
+## Custom Artwork (SD card only)
+Without artwork the launcher draws its own procedural covers and banners. To use your own images, copy them to the SD card; nothing is bundled in this repository or in release builds:
+
+- `sdmc:/switch/GantonLauncher/covers/<id>.png|.jpg` — square 1:1 tile (512x512 recommended)
+- `sdmc:/switch/GantonLauncher/heroes/<id>.png|.jpg` — wide banner (1280x413 recommended, same shape as 1920x620)
+
+Slot ids: `carlnx`, `revc`, `gta3`, `super3dxplus_nx`, `reborn3dxplus`, and `custom_<file name without .nro>`.
 
 ## Building (devkitPro / MSYS2)
 Required portlibs: `switch-sdl2`, `switch-sdl2_mixer`, `switch-flac`, `switch-mpg123`, `switch-libvorbisidec`, `switch-opusfile`, `switch-libmodplug`, `switch-sdl2_ttf`, `switch-sdl2_image`, `switch-curl`, `switch-mbedtls`, `switch-jansson`, `switch-zlib`, `switch-cmake`, `switch-tools`, `switch-pkg-config`.
@@ -29,6 +39,8 @@ make -C build -j8
 ```
 
 Output: `build/GantonLauncher.nro` (copy to `sdmc:/switch/GantonLauncher/GantonLauncher.nro`).
+
+For a personal build with your own icon, put a 256x256 baseline JPEG at `sdcard_art/icon_local_256.jpg` (git-ignored) and configure with `-DGL_LOCAL_ICON=ON -B build-local`. Do not publish that `.nro`.
 
 ## License
 Licensed under the GNU General Public License v3.0 or later (`GPL-3.0-or-later`). See [LICENSE](LICENSE) for full terms.

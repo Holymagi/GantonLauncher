@@ -38,6 +38,9 @@ public:
 private:
     void rebuildArtwork(Renderer& r);
     void freeArtwork();
+    // Hero banners: at most two full-size artwork textures stay in memory (shown + fading out).
+    void updateHero(Renderer& r, float dt);
+    SDL_Texture* heroTexture(Renderer& r, int slot);
 
     void navigateTo(ActiveScreen next);
     void navigateBack();
@@ -70,8 +73,18 @@ private:
 
     IconSet icons_;
     std::vector<SDL_Texture*> covers_;
-    std::vector<SDL_Texture*> heroes_;
-    SDL_Texture* utilHero_ = nullptr;
+    std::vector<uint8_t> coverIsArt_;
+    static constexpr int kHeroUtility = -1;     // slot id for "+ Custom" and utility tiles
+    static constexpr int kHeroStyles = 4;
+    std::vector<SDL_Texture*> heroes_;          // user artwork, null until shown
+    std::vector<std::string> heroPaths_;        // empty = no user artwork for that slot
+    SDL_Texture* heroFallback_[kHeroStyles] = {}; // small procedural banners, shared per style
+    int heroCur_ = kHeroUtility;
+    int heroWant_ = kHeroUtility;
+    SDL_Texture* heroTex_ = nullptr;
+    SDL_Texture* heroPrevTex_ = nullptr;
+    float heroMix_ = 1.f;
+    float heroSettle_ = 0.f;
 
     ActiveScreen screen_ = ActiveScreen::Home;
     ActiveScreen prevScreen_ = ActiveScreen::Home;
