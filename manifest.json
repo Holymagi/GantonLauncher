@@ -36,6 +36,13 @@
             "dest": "sdmc:/switch/CarlNX/gta_sa.nro",
             "url": "https://github.com/Holymagi/CarlNX/releases/download/v0.8.1/gta_sa.nro",
             "sha256": "c85fb50cc464f137fd0fa674588485a939265b43416a0e0308302beb3c814285"
+          },
+          {
+            "name": "gta_sa.elf.symbols.txt",
+            "dest": "sdmc:/switch/CarlNX/gta_sa.elf.symbols.txt",
+            "url": "https://github.com/Holymagi/CarlNX/releases/download/v0.8.1/gta_sa.elf.symbols.txt",
+            "sha256": "6096ec7edf5d720c5b7cb8c37f2847977e6cb2f933ef2f4724f2a3777b8af8b6",
+            "optional": true
           }
         ]
       }
