@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/renderer.hpp"
 
+#include "ui/theme.hpp"
+
 #include <SDL2/SDL_image.h>
 #include <algorithm>
 #include <cmath>
@@ -8,11 +10,6 @@
 namespace {
 
 float clampf(float v, float a, float b) { return v < a ? a : (v > b ? b : v); }
-
-float smoothstep(float e0, float e1, float x) {
-    float t = clampf((x - e0) / (e1 - e0), 0.f, 1.f);
-    return t * t * (3.f - 2.f * t);
-}
 
 std::string utf8(uint32_t cp) {
     std::string s;
@@ -43,6 +40,8 @@ uint32_t btnCodepoint(Btn b) {
         case Btn::Y:     return 0xE0E3;
         case Btn::L:     return 0xE0E4;
         case Btn::R:     return 0xE0E5;
+        case Btn::ZL:    return 0xE0E6;
+        case Btn::ZR:    return 0xE0E7;
         case Btn::Plus:  return 0xE0EF;
         case Btn::Minus: return 0xE0F0;
         case Btn::None:  break;
@@ -58,6 +57,8 @@ const char* btnAscii(Btn b) {
         case Btn::Y:     return "[Y]";
         case Btn::L:     return "[L]";
         case Btn::R:     return "[R]";
+        case Btn::ZL:    return "[ZL]";
+        case Btn::ZR:    return "[ZR]";
         case Btn::Plus:  return "[+]";
         case Btn::Minus: return "[-]";
         case Btn::None:  return "";
@@ -80,7 +81,7 @@ bool Renderer::init(const void* fontData, size_t fontSize, const void* extData, 
         return false;
     }
 
-    // Created exactly once at the fixed 1280x720 canvas; never resized afterwards.
+    // Created exactly once at the fixed 1280x720 canvas; never resized afterwards (HorizonOS guardrail).
     win_ = SDL_CreateWindow("GantonLauncher", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED,
                             W, H, SDL_WINDOW_SHOWN);
     if (!win_) {
@@ -114,26 +115,56 @@ bool Renderer::init(const void* fontData, size_t fontSize, const void* extData, 
             extOk_ = TTF_GlyphIsProvided32(ef, 0xE0E0) != 0;
     }
 
-    // Pre-baked background gradient (scaled up with linear filtering).
+    rebuildBgTexture(kDefaultTheme, 60);
+    return true;
+}
+
+void Renderer::rebuildBgTexture(ThemeId theme, int glowPct) {
+    glowPct = std::max(0, std::min(100, glowPct));
+    if (bgThemeIdx_ == (int)theme && bgGlowPct_ == glowPct && bgTex_) return;
+    if (bgTex_) {
+        SDL_DestroyTexture(bgTex_);
+        bgTex_ = nullptr;
+    }
+    bgThemeIdx_ = (int)theme;
+    bgGlowPct_ = glowPct;
+
+    const ThemePalette& pal = themePalette(theme);
+    const float glowK = (float)glowPct / 60.f; // 60% = reference mockup intensity
     const int bw = 320, bh = 180;
     SDL_Surface* s = SDL_CreateRGBSurfaceWithFormat(0, bw, bh, 32, SDL_PIXELFORMAT_RGBA32);
     if (s) {
         uint8_t* px = (uint8_t*)s->pixels;
         for (int y = 0; y < bh; ++y) {
             for (int x = 0; x < bw; ++x) {
-                float u = x / (float)(bw - 1), v = y / (float)(bh - 1);
-                float dx = (u - 0.66f) * 1.78f, dy = v - 0.50f;
-                float g = std::exp(-(dx * dx + dy * dy) * 1.9f);
-                float top = 0.72f + 0.28f * smoothstep(0.0f, 0.30f, v);
-                float bot = 1.0f - 0.25f * smoothstep(0.75f, 1.0f, v);
-                float k = top * bot;
-                float r = (5 + (34 - 5) * g) * k;
-                float gg = (16 + (92 - 16) * g) * k;
-                float b = (46 + (204 - 46) * g) * k;
+                float u = x / (float)(bw - 1);
+                float v = y / (float)(bh - 1);
+
+                // Primary ambient glow on upper-right / right edge (matching SteamOS/Grove Emerald mockups)
+                float dx1 = (u - 0.88f) * 1.45f;
+                float dy1 = (v - 0.34f) * 1.15f;
+                float g1 = std::exp(-(dx1 * dx1 + dy1 * dy1) * 1.85f);
+
+                // Secondary subtle ambient glow on lower-left sidebar region
+                float dx2 = (u - 0.14f) * 1.75f;
+                float dy2 = (v - 0.78f) * 1.35f;
+                float g2 = std::exp(-(dx2 * dx2 + dy2 * dy2) * 2.4f) * 0.42f;
+
+                float g = clampf((g1 * 0.82f + g2) * glowK, 0.f, 1.15f);
+
+                // Slight vignette near top & bottom bars so chrome stays high-contrast
+                float vig = 1.0f - 0.18f * std::pow(std::fabs(v - 0.5f) * 2.f, 2.2f);
+
+                float r  = (pal.bgBase.r + (pal.bgGlow.r - (float)pal.bgBase.r) * g) * vig;
+                float gg = (pal.bgBase.g + (pal.bgGlow.g - (float)pal.bgBase.g) * g) * vig;
+                float b  = (pal.bgBase.b + (pal.bgGlow.b - (float)pal.bgBase.b) * g) * vig;
+
+                // Tiny ordered dither to prevent 8-bit banding on Switch LCD/OLED
+                float dither = (((x & 1) ^ (y & 1)) ? 0.35f : -0.35f);
                 uint8_t* p = px + y * s->pitch + x * 4;
-                p[0] = (uint8_t)clampf(r, 0, 255);
-                p[1] = (uint8_t)clampf(gg, 0, 255);
-                p[2] = (uint8_t)clampf(b, 0, 255);
+                p[0] = (uint8_t)clampf(r + dither, 0.f, 255.f);
+                p[1] = (uint8_t)clampf(gg + dither, 0.f, 255.f);
+                p[2] = (uint8_t)clampf(b + dither, 0.f, 255.f);
                 p[3] = 255;
             }
         }
@@ -141,7 +172,6 @@ bool Renderer::init(const void* fontData, size_t fontSize, const void* extData, 
         if (bgTex_) SDL_SetTextureScaleMode(bgTex_, SDL_ScaleModeLinear);
         SDL_FreeSurface(s);
     }
-    return true;
 }
 
 void Renderer::shutdown() {
@@ -153,6 +183,8 @@ void Renderer::shutdown() {
     corners_.clear();
     if (bgTex_) SDL_DestroyTexture(bgTex_);
     bgTex_ = nullptr;
+    bgThemeIdx_ = -1;
+    bgGlowPct_ = -1;
 
     for (auto& kv : fonts_) TTF_CloseFont(kv.second);
     fonts_.clear();
@@ -172,18 +204,39 @@ void Renderer::shutdown() {
 
 void Renderer::beginFrame() {
     ++frame_;
-    SDL_SetRenderDrawColor(ren_, 4, 12, 34, 255);
+    SDL_RenderSetClipRect(ren_, nullptr);
+    SDL_SetRenderDrawColor(ren_, 9, 14, 17, 255);
     SDL_RenderClear(ren_);
 }
 
 void Renderer::endFrame() { SDL_RenderPresent(ren_); }
 
 void Renderer::endFrameFade(float f) {
+    SDL_RenderSetClipRect(ren_, nullptr);
     if (f > 0.f) fillRect({0, 0, (float)W, (float)H}, Color(0, 0, 0, (uint8_t)(clampf(f, 0, 1) * 255)));
     SDL_RenderPresent(ren_);
 }
 
+void Renderer::setClip(const SDL_FRect& r) {
+    SDL_Rect cr{
+        (int)std::floor(r.x),
+        (int)std::floor(r.y),
+        std::max(0, (int)std::ceil(r.w)),
+        std::max(0, (int)std::ceil(r.h)),
+    };
+    SDL_RenderSetClipRect(ren_, &cr);
+}
+
+void Renderer::clearClip() {
+    SDL_RenderSetClipRect(ren_, nullptr);
+}
+
 // ---------------------------------------------------------------- fonts / text
+
+int Renderer::scaledSize(int size) const {
+    if (std::fabs(textScale_ - 1.0f) < 0.01f) return size;
+    return std::max(10, (int)std::lround((float)size * textScale_));
+}
 
 TTF_Font* Renderer::font(int size, bool bold) {
     int key = size * 2 + (bold ? 1 : 0);
@@ -210,10 +263,11 @@ TTF_Font* Renderer::extFont(int size) {
 
 Renderer::TextTex* Renderer::textTex(const std::string& s, int size, bool bold, bool ext) {
     if (s.empty()) return nullptr;
+    int effSize = ext ? size : scaledSize(size);
     std::string key;
     key.reserve(s.size() + 8);
     key += ext ? 'E' : (bold ? 'B' : 'R');
-    key += std::to_string(size);
+    key += std::to_string(effSize);
     key += '|';
     key += s;
 
@@ -223,7 +277,7 @@ Renderer::TextTex* Renderer::textTex(const std::string& s, int size, bool bold, 
         return &it->second;
     }
 
-    TTF_Font* f = ext ? extFont(size) : font(size, bold);
+    TTF_Font* f = ext ? extFont(effSize) : font(effSize, bold);
     if (!f) return nullptr;
     SDL_Surface* surf = TTF_RenderUTF8_Blended(f, s.c_str(), SDL_Color{255, 255, 255, 255});
     if (!surf) return nullptr;
@@ -240,7 +294,7 @@ Renderer::TextTex* Renderer::textTex(const std::string& s, int size, bool bold, 
 }
 
 void Renderer::trimCache() {
-    if (frame_ % 120 != 0 || textCache_.size() < 192) return;
+    if (frame_ % 120 != 0 || textCache_.size() < 256) return;
     for (auto it = textCache_.begin(); it != textCache_.end();) {
         if (frame_ - it->second.lastFrame > 600) {
             if (it->second.tex) SDL_DestroyTexture(it->second.tex);
@@ -272,10 +326,10 @@ int Renderer::text(const std::string& s, float x, float yCenter, int size, Color
 
 int Renderer::textFit(const std::string& s, float x, float yCenter, int size, Color c,
                       float maxWidth, bool bold, HAlign align) {
+    if (maxWidth <= 4.f) return 0;
     if (textWidth(s, size, bold) <= maxWidth) return text(s, x, yCenter, size, c, bold, align);
     std::string cut = s;
     while (!cut.empty()) {
-        // Pop one UTF-8 code point.
         do { cut.pop_back(); } while (!cut.empty() && ((unsigned char)cut.back() & 0xC0) == 0x80);
         std::string tryS = cut + "...";
         if (textWidth(tryS, size, bold) <= maxWidth) return text(tryS, x, yCenter, size, c, bold, align);
@@ -310,7 +364,7 @@ int Renderer::button(Btn b, float x, float yCenter, int size, Color c) {
 // ---------------------------------------------------------------- shapes
 
 void Renderer::fillRect(const SDL_FRect& r, Color c) {
-    if (r.w <= 0 || r.h <= 0) return;
+    if (r.w <= 0 || r.h <= 0 || c.a == 0) return;
     SDL_SetRenderDrawColor(ren_, c.r, c.g, c.b, c.a);
     SDL_RenderFillRectF(ren_, &r);
 }
@@ -405,6 +459,7 @@ void Renderer::strokeRoundRect(const SDL_FRect& r, float radius, float thickness
 }
 
 void Renderer::fillCircle(float cx, float cy, float radius, Color c) {
+    if (radius <= 0.f || c.a == 0) return;
     int R = std::max(1, (int)std::ceil(radius));
     SDL_Texture* t = cornerTex(R, 0);
     if (!t) return;
@@ -415,6 +470,7 @@ void Renderer::fillCircle(float cx, float cy, float radius, Color c) {
 }
 
 void Renderer::vGradient(const SDL_FRect& r, Color top, Color bottom) {
+    if (r.w <= 0 || r.h <= 0) return;
     SDL_Vertex v[4];
     SDL_Color ct{top.r, top.g, top.b, top.a}, cb{bottom.r, bottom.g, bottom.b, bottom.a};
     v[0] = {{r.x, r.y}, ct, {0, 0}};
@@ -425,61 +481,57 @@ void Renderer::vGradient(const SDL_FRect& r, Color top, Color bottom) {
     SDL_RenderGeometry(ren_, nullptr, v, 4, idx, 6);
 }
 
+void Renderer::hGradient(const SDL_FRect& r, Color left, Color right) {
+    if (r.w <= 0 || r.h <= 0) return;
+    SDL_Vertex v[4];
+    SDL_Color cl{left.r, left.g, left.b, left.a}, cr{right.r, right.g, right.b, right.a};
+    v[0] = {{r.x, r.y}, cl, {0, 0}};
+    v[1] = {{r.x + r.w, r.y}, cr, {0, 0}};
+    v[2] = {{r.x, r.y + r.h}, cl, {0, 0}};
+    v[3] = {{r.x + r.w, r.y + r.h}, cr, {0, 0}};
+    const int idx[6] = {0, 1, 2, 2, 1, 3};
+    SDL_RenderGeometry(ren_, nullptr, v, 4, idx, 6);
+}
+
 void Renderer::texture(SDL_Texture* t, const SDL_FRect& dst, Color mod) {
-    if (!t) return;
+    if (!t || dst.w <= 0 || dst.h <= 0) return;
     SDL_SetTextureColorMod(t, mod.r, mod.g, mod.b);
     SDL_SetTextureAlphaMod(t, mod.a);
     SDL_RenderCopyF(ren_, t, nullptr, &dst);
 }
 
+void Renderer::textureCover(SDL_Texture* t, const SDL_FRect& dst, Color mod) {
+    if (!t || dst.w <= 0 || dst.h <= 0) return;
+    int tw = 0, th = 0;
+    if (SDL_QueryTexture(t, nullptr, nullptr, &tw, &th) != 0 || tw <= 0 || th <= 0) {
+        texture(t, dst, mod);
+        return;
+    }
+    float dstAspect = dst.w / dst.h;
+    float srcAspect = (float)tw / (float)th;
+    SDL_Rect src{0, 0, tw, th};
+    if (srcAspect > dstAspect) {
+        int cropW = std::max(1, (int)std::lround(th * dstAspect));
+        src.x = (tw - cropW) / 2;
+        src.w = cropW;
+    } else if (srcAspect < dstAspect) {
+        int cropH = std::max(1, (int)std::lround(tw / dstAspect));
+        src.y = (th - cropH) / 2;
+        src.h = cropH;
+    }
+    SDL_SetTextureColorMod(t, mod.r, mod.g, mod.b);
+    SDL_SetTextureAlphaMod(t, mod.a);
+    SDL_RenderCopyF(ren_, t, &src, &dst);
+}
+
 // ---------------------------------------------------------------- background
 
-void Renderer::background(float t) {
+void Renderer::background(float /*timeSec*/, ThemeId theme, int glowPct) {
+    rebuildBgTexture(theme, glowPct);
     if (bgTex_) {
         SDL_FRect full{0, 0, (float)W, (float)H};
         SDL_SetTextureColorMod(bgTex_, 255, 255, 255);
         SDL_SetTextureAlphaMod(bgTex_, 255);
         SDL_RenderCopyF(ren_, bgTex_, nullptr, &full);
-    }
-
-    // Soft light ribbons sweeping diagonally (bottom-left -> top-right).
-    struct Ribbon {
-        float base, slope, amp, freq, speed, phase, thick, alpha;
-        uint8_t r, g, b;
-    };
-    static const Ribbon ribbons[] = {
-        {560.f, -0.22f, 34.f, 0.0042f, 0.35f, 0.0f, 90.f, 0.16f, 110, 170, 255},
-        {600.f, -0.26f, 26.f, 0.0055f, 0.27f, 1.7f, 46.f, 0.20f, 140, 195, 255},
-        {520.f, -0.18f, 40.f, 0.0033f, 0.22f, 3.1f, 130.f, 0.10f, 80, 140, 240},
-        {592.f, -0.25f, 26.f, 0.0055f, 0.27f, 1.75f, 3.f, 0.35f, 200, 225, 255},   // bright crest
-    };
-
-    const int N = 48;
-    SDL_Vertex verts[(N + 1) * 3];
-    int idx[N * 12];
-    for (const Ribbon& rb : ribbons) {
-        for (int i = 0; i <= N; ++i) {
-            float x = -40.f + (W + 80.f) * i / N;
-            float yc = rb.base + rb.slope * x + rb.amp * std::sin(x * rb.freq + t * rb.speed + rb.phase) +
-                       rb.amp * 0.4f * std::sin(x * rb.freq * 2.3f - t * rb.speed * 0.7f + rb.phase * 1.3f);
-            float th = rb.thick * (0.65f + 0.35f * std::sin(x * 0.0035f + t * 0.25f + rb.phase));
-            uint8_t a = (uint8_t)(rb.alpha * 255.f);
-            SDL_Color edge{rb.r, rb.g, rb.b, 0};
-            SDL_Color mid{rb.r, rb.g, rb.b, a};
-            verts[i * 3 + 0] = {{x, yc - th}, edge, {0, 0}};
-            verts[i * 3 + 1] = {{x, yc}, mid, {0, 0}};
-            verts[i * 3 + 2] = {{x, yc + th}, edge, {0, 0}};
-        }
-        int k = 0;
-        for (int i = 0; i < N; ++i) {
-            int a0 = i * 3, b0 = (i + 1) * 3;
-            // top half
-            idx[k++] = a0;     idx[k++] = b0;     idx[k++] = a0 + 1;
-            idx[k++] = a0 + 1; idx[k++] = b0;     idx[k++] = b0 + 1;
-            // bottom half
-            idx[k++] = a0 + 1; idx[k++] = b0 + 1; idx[k++] = a0 + 2;
-            idx[k++] = a0 + 2; idx[k++] = b0 + 1; idx[k++] = b0 + 2;
-        }
-        SDL_RenderGeometry(ren_, nullptr, verts, (N + 1) * 3, idx, k);
     }
 }

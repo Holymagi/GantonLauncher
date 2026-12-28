@@ -10,13 +10,13 @@
 cmake_minimum_required(VERSION 3.13)
 
 project(GantonLauncher
-    VERSION 0.2.0
+    VERSION 0.4.0
     DESCRIPTION "Ganton Project Hub - Nintendo Switch homebrew launcher"
     LANGUAGES C CXX)
 
 if(NOT NINTENDO_SWITCH)
     message(FATAL_ERROR "GantonLauncher builds only for Nintendo Switch. "
-                        "Use -DCMAKE_TOOLCHAIN_FILE=/opt/devkitpro/cmake/devkitA64.cmake")
+                        "Use -DCMAKE_TOOLCHAIN_FILE=/opt/devkitpro/cmake/Switch.cmake")
 endif()
 
 set(CMAKE_CXX_STANDARD 17)
@@ -29,22 +29,31 @@ endif()
 
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(GL_DEPS REQUIRED IMPORTED_TARGET
-    SDL2_ttf SDL2_image sdl2 libcurl mbedcrypto jansson)
+    SDL2_mixer flac SDL2_ttf SDL2_image sdl2 libcurl mbedcrypto jansson)
 
 set(GL_SOURCES
     src/main.cpp
     src/app.cpp
+    src/audio/audio_manager.cpp
     src/config/games.cpp
     src/config/settings.cpp
+    src/diag/device_report.cpp
+    src/media/gallery.cpp
     src/net/sha256.cpp
     src/net/updater.cpp
     src/platform/switch_sys.cpp
     src/platform/nro_meta.cpp
     src/util/fs.cpp
     src/ui/renderer.cpp
+    src/ui/theme.cpp
     src/ui/icons.cpp
+    src/ui/components.cpp
     src/ui/dashboard.cpp
-    src/ui/modals.cpp
+    src/ui/screen_detail.cpp
+    src/ui/screen_device.cpp
+    src/ui/screen_settings.cpp
+    src/ui/screen_music.cpp
+    src/ui/screen_gallery.cpp
     src/ui/i18n.cpp
 )
 
@@ -57,8 +66,6 @@ target_compile_options(GantonLauncher PRIVATE
     -Wall -Wextra -Wno-missing-field-initializers
     $<$<COMPILE_LANGUAGE:CXX>:-fno-rtti -fno-exceptions>)
 
-# Static portlibs: link order from pkg-config --static, wrapped in a group to
-# resolve freetype <-> harfbuzz cross references.
 target_link_libraries(GantonLauncher PRIVATE
     -Wl,--start-group
     ${GL_DEPS_STATIC_LDFLAGS}
@@ -72,5 +79,5 @@ nx_generate_nacp(GantonLauncher.nacp
 
 nx_create_nro(GantonLauncher
     NACP  GantonLauncher.nacp
-    ICON  ${CMAKE_CURRENT_SOURCE_DIR}/assets/icon.jpg
+    ICON  ${CMAKE_CURRENT_SOURCE_DIR}/assets/launcher_icon.jpg
     ROMFS ${CMAKE_CURRENT_SOURCE_DIR}/romfs)

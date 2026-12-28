@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// All icons and fallback covers are drawn with signed distance functions at
-// startup. Nothing here is derived from any third-party or copyrighted artwork.
+// All icons, fallback covers, and panoramic hero banners are generated with
+// signed distance functions once at startup and cached as GPU textures.
+// Nothing here is derived from any third-party or copyrighted artwork.
 
 #include "ui/icons.hpp"
 
@@ -39,7 +40,6 @@ float sdSeg(V2 p, V2 a, V2 b, float w) {
     return len(pax - bax * h, pay - bay * h) - w;
 }
 
-// Arc from a0 to a1 degrees (screen space, y down, clockwise), round caps.
 float sdArc(V2 p, V2 c, float r, float w, float a0, float a1) {
     float dx = p.x - c.x, dy = p.y - c.y;
     float a = std::atan2(dy, dx) * 180.f / kPi;
@@ -90,7 +90,6 @@ SDL_Texture* toTexture(SDL_Renderer* ren, SDL_Surface* s) {
     return t;
 }
 
-// Rasterise a white mask from an SDF in normalised [0,1]^2 space.
 template <typename F>
 SDL_Texture* rasterMask(SDL_Renderer* ren, int size, F sdf) {
     SDL_Surface* s = SDL_CreateRGBSurfaceWithFormat(0, size, size, 32, SDL_PIXELFORMAT_RGBA32);
@@ -114,14 +113,12 @@ SDL_Texture* rasterMask(SDL_Renderer* ren, int size, F sdf) {
 struct RGB {
     float r, g, b;
 };
-// Bottom shade baked into every cover so white titles stay legible.
-constexpr RGB kShadeColor{4, 8, 20};
-constexpr float kShadeAmount = 0.82f;
+constexpr RGB kShadeColor{7, 12, 15};
+constexpr float kShadeAmount = 0.86f;
 inline RGB mix(RGB a, RGB b, float t) { return {mixf(a.r, b.r, t), mixf(a.g, b.g, t), mixf(a.b, b.b, t)}; }
 inline RGB add(RGB a, RGB b, float k) { return {a.r + b.r * k, a.g + b.g * k, a.b + b.b * k}; }
 inline float cov(float d, float px) { return clampf(0.5f - d / px, 0.f, 1.f); }
 
-// Rasterise a colour image with rounded-corner alpha.
 template <typename F>
 SDL_Surface* rasterColor(int size, float cornerRadius, F shader) {
     SDL_Surface* s = SDL_CreateRGBSurfaceWithFormat(0, size, size, 32, SDL_PIXELFORMAT_RGBA32);
@@ -132,7 +129,7 @@ SDL_Surface* rasterColor(int size, float cornerRadius, F shader) {
         for (int x = 0; x < size; ++x) {
             V2 p{(x + 0.5f) * inv, (y + 0.5f) * inv};
             RGB c = shader(p, inv);
-            c = mix(c, kShadeColor, smooth(0.45f, 1.0f, p.y) * kShadeAmount);
+            c = mix(c, kShadeColor, smooth(0.46f, 1.0f, p.y) * kShadeAmount);
             float mask = cov(sdBox(p, {0.5f, 0.5f}, {0.5f, 0.5f}, cornerRadius), inv);
             row[x * 4 + 0] = (uint8_t)clampf(c.r, 0, 255);
             row[x * 4 + 1] = (uint8_t)clampf(c.g, 0, 255);
@@ -143,25 +140,18 @@ SDL_Surface* rasterColor(int size, float cornerRadius, F shader) {
     return s;
 }
 
-constexpr float kCoverRadius = 0.09f;
+constexpr float kCoverRadius = 0.08f;
 
 // ---------------------------------------------------------------- icon SDFs
 
 float iconUpdate(V2 p) {
     V2 c{0.5f, 0.5f};
-    const float r = 0.34f, w = 0.045f;
-    float d = sdArc(p, c, r, w, 20.f, 300.f);
-    // Arrow head at the 300 deg end, pointing along clockwise travel.
-    float a = 300.f * kPi / 180.f;
-    V2 P{c.x + r * std::cos(a), c.y + r * std::sin(a)};
-    V2 T{-std::sin(a), std::cos(a)}, N{std::cos(a), std::sin(a)};
-    V2 tip{P.x + T.x * 0.13f, P.y + T.y * 0.13f};
-    V2 b0{P.x + N.x * 0.11f - T.x * 0.02f, P.y + N.y * 0.11f - T.y * 0.02f};
-    V2 b1{P.x - N.x * 0.11f - T.x * 0.02f, P.y - N.y * 0.11f - T.y * 0.02f};
-    d = U(d, sdTri(p, tip, b0, b1));
-    // Download arrow in the middle.
-    d = U(d, sdSeg(p, {0.5f, 0.32f}, {0.5f, 0.56f}, 0.04f));
-    d = U(d, sdTri(p, {0.37f, 0.52f}, {0.63f, 0.52f}, {0.5f, 0.67f}));
+    const float r = 0.33f, w = 0.042f;
+    float d1 = sdArc(p, c, r, w, 200.f, 335.f);
+    float d2 = sdArc(p, c, r, w, 20.f, 155.f);
+    float d = U(d1, d2);
+    d = U(d, sdTri(p, {0.86f, 0.39f}, {0.69f, 0.39f}, {0.80f, 0.23f}));
+    d = U(d, sdTri(p, {0.14f, 0.61f}, {0.31f, 0.61f}, {0.20f, 0.77f}));
     return d;
 }
 
@@ -169,11 +159,9 @@ float iconGamepad(V2 p) {
     float d = sdBox(p, {0.5f, 0.47f}, {0.38f, 0.19f}, 0.16f);
     d = U(d, sdCircle(p, {0.25f, 0.62f}, 0.14f));
     d = U(d, sdCircle(p, {0.75f, 0.62f}, 0.14f));
-    // D-pad
     float dp = U(sdBox(p, {0.29f, 0.50f}, {0.095f, 0.032f}, 0.01f),
                  sdBox(p, {0.29f, 0.50f}, {0.032f, 0.095f}, 0.01f));
     d = Sub(d, dp);
-    // Face buttons
     const float o = 0.062f, br = 0.033f;
     V2 bc{0.70f, 0.50f};
     float b = U(U(sdCircle(p, {bc.x, bc.y - o}, br), sdCircle(p, {bc.x, bc.y + o}, br)),
@@ -191,7 +179,7 @@ float iconGear(V2 p) {
     V2 q{rho * std::cos(a), rho * std::sin(a)};
     float tooth = sdBox(q, {0.34f, 0.f}, {0.08f, 0.072f}, 0.02f);
     float d = U(sdCircle(p, c, 0.29f), tooth);
-    return Sub(d, sdCircle(p, c, 0.115f));
+    return Sub(d, sdCircle(p, c, 0.125f));
 }
 
 float iconLog(V2 p) {
@@ -227,6 +215,98 @@ float iconLock(V2 p) {
     return Sub(d, hole);
 }
 
+float iconCamera(V2 p) {
+    float body = sdBox(p, {0.5f, 0.55f}, {0.36f, 0.24f}, 0.07f);
+    float prism = sdBox(p, {0.5f, 0.29f}, {0.15f, 0.07f}, 0.035f);
+    float d = U(body, prism);
+    float lensOuter = sdCircle(p, {0.5f, 0.55f}, 0.155f);
+    float lensInner = sdCircle(p, {0.5f, 0.55f}, 0.095f);
+    float flash = sdCircle(p, {0.74f, 0.42f}, 0.034f);
+    d = Sub(d, lensOuter);
+    d = U(d, lensInner);
+    return Sub(d, flash);
+}
+
+float iconMusic(V2 p) {
+    float d = sdCircle(p, {0.31f, 0.70f}, 0.105f);
+    d = U(d, sdCircle(p, {0.69f, 0.63f}, 0.105f));
+    d = U(d, sdSeg(p, {0.39f, 0.69f}, {0.39f, 0.27f}, 0.036f));
+    d = U(d, sdSeg(p, {0.77f, 0.62f}, {0.77f, 0.20f}, 0.036f));
+    d = U(d, sdSeg(p, {0.39f, 0.27f}, {0.77f, 0.20f}, 0.052f));
+    d = U(d, sdSeg(p, {0.39f, 0.39f}, {0.77f, 0.32f}, 0.032f));
+    return d;
+}
+
+float iconCommunity(V2 p) {
+    V2 q{std::fabs(p.x - 0.5f), p.y - 0.24f};
+    float lobe = sdCircle(q, {0.16f, 0.18f}, 0.185f);
+    float cone = sdTri(p, {0.17f, 0.47f}, {0.83f, 0.47f}, {0.50f, 0.84f});
+    float fillMid = sdBox(p, {0.50f, 0.42f}, {0.18f, 0.10f}, 0.02f);
+    return U(U(lobe, cone), fillMid);
+}
+
+float iconCpu(V2 p) {
+    float outer = sdBox(p, {0.5f, 0.5f}, {0.26f, 0.26f}, 0.05f);
+    float innerHole = sdBox(p, {0.5f, 0.5f}, {0.17f, 0.17f}, 0.03f);
+    float core = sdBox(p, {0.5f, 0.5f}, {0.10f, 0.10f}, 0.02f);
+    float d = U(Sub(outer, innerHole), core);
+    for (int i = 0; i < 3; ++i) {
+        float o = 0.36f + i * 0.14f;
+        d = U(d, sdBox(p, {o, 0.18f}, {0.026f, 0.055f}, 0.01f));
+        d = U(d, sdBox(p, {o, 0.82f}, {0.026f, 0.055f}, 0.01f));
+        d = U(d, sdBox(p, {0.18f, o}, {0.055f, 0.026f}, 0.01f));
+        d = U(d, sdBox(p, {0.82f, o}, {0.055f, 0.026f}, 0.01f));
+    }
+    return d;
+}
+
+float iconPlay(V2 p) {
+    return sdTri(p, {0.30f, 0.22f}, {0.78f, 0.50f}, {0.30f, 0.78f}) - 0.02f;
+}
+
+float iconPause(V2 p) {
+    return U(sdBox(p, {0.35f, 0.50f}, {0.09f, 0.28f}, 0.03f),
+             sdBox(p, {0.65f, 0.50f}, {0.09f, 0.28f}, 0.03f));
+}
+
+float iconStop(V2 p) { return sdBox(p, {0.50f, 0.50f}, {0.25f, 0.25f}, 0.04f); }
+
+float iconPrev(V2 p) {
+    float bar = sdBox(p, {0.26f, 0.50f}, {0.045f, 0.26f}, 0.02f);
+    float tri = sdTri(p, {0.76f, 0.24f}, {0.76f, 0.76f}, {0.34f, 0.50f}) - 0.015f;
+    return U(bar, tri);
+}
+
+float iconNext(V2 p) {
+    float bar = sdBox(p, {0.74f, 0.50f}, {0.045f, 0.26f}, 0.02f);
+    float tri = sdTri(p, {0.24f, 0.24f}, {0.66f, 0.50f}, {0.24f, 0.76f}) - 0.015f;
+    return U(bar, tri);
+}
+
+float iconShuffle(V2 p) {
+    float w = 0.038f;
+    float d = sdSeg(p, {0.20f, 0.34f}, {0.38f, 0.34f}, w);
+    d = U(d, sdSeg(p, {0.38f, 0.34f}, {0.62f, 0.66f}, w));
+    d = U(d, sdSeg(p, {0.62f, 0.66f}, {0.76f, 0.66f}, w));
+    d = U(d, sdSeg(p, {0.20f, 0.66f}, {0.38f, 0.66f}, w));
+    d = U(d, sdSeg(p, {0.38f, 0.66f}, {0.62f, 0.34f}, w));
+    d = U(d, sdSeg(p, {0.62f, 0.34f}, {0.76f, 0.34f}, w));
+    d = U(d, sdTri(p, {0.72f, 0.23f}, {0.86f, 0.34f}, {0.72f, 0.45f}));
+    d = U(d, sdTri(p, {0.72f, 0.55f}, {0.86f, 0.66f}, {0.72f, 0.77f}));
+    return d;
+}
+
+float iconRepeat(V2 p) {
+    float w = 0.04f;
+    float d = sdSeg(p, {0.26f, 0.34f}, {0.70f, 0.34f}, w);
+    d = U(d, sdSeg(p, {0.30f, 0.66f}, {0.74f, 0.66f}, w));
+    d = U(d, sdArc(p, {0.28f, 0.50f}, 0.16f, w, 120.f, 270.f));
+    d = U(d, sdArc(p, {0.72f, 0.50f}, 0.16f, w, -60.f, 90.f));
+    d = U(d, sdTri(p, {0.66f, 0.21f}, {0.82f, 0.34f}, {0.66f, 0.47f}));
+    d = U(d, sdTri(p, {0.34f, 0.53f}, {0.34f, 0.79f}, {0.18f, 0.66f}));
+    return d;
+}
+
 const V2 kWifiC{0.5f, 0.82f};
 float iconWifiDot(V2 p) { return sdCircle(p, kWifiC, 0.075f); }
 float iconWifiArc1(V2 p) { return sdArc(p, kWifiC, 0.23f, 0.055f, 225.f, 315.f); }
@@ -234,114 +314,275 @@ float iconWifiArc2(V2 p) { return sdArc(p, kWifiC, 0.43f, 0.055f, 225.f, 315.f);
 float iconWifiArc3(V2 p) { return sdArc(p, kWifiC, 0.63f, 0.055f, 225.f, 315.f); }
 
 float iconCheck(V2 p) {
-    return U(sdSeg(p, {0.22f, 0.52f}, {0.42f, 0.72f}, 0.07f), sdSeg(p, {0.42f, 0.72f}, {0.80f, 0.30f}, 0.07f));
+    return U(sdSeg(p, {0.22f, 0.52f}, {0.42f, 0.72f}, 0.07f),
+             sdSeg(p, {0.42f, 0.72f}, {0.80f, 0.30f}, 0.07f));
 }
 
 float iconCross(V2 p) {
-    return U(sdSeg(p, {0.27f, 0.27f}, {0.73f, 0.73f}, 0.07f), sdSeg(p, {0.73f, 0.27f}, {0.27f, 0.73f}, 0.07f));
+    return U(sdSeg(p, {0.27f, 0.27f}, {0.73f, 0.73f}, 0.07f),
+             sdSeg(p, {0.73f, 0.27f}, {0.27f, 0.73f}, 0.07f));
 }
 
-// ---------------------------------------------------------------- cover shaders
+float iconPlus(V2 p) {
+    return U(sdSeg(p, {0.50f, 0.22f}, {0.50f, 0.78f}, 0.055f),
+             sdSeg(p, {0.22f, 0.50f}, {0.78f, 0.50f}, 0.055f));
+}
+
+float iconClock(V2 p) {
+    float ring = std::fabs(sdCircle(p, {0.5f, 0.5f}, 0.34f)) - 0.038f;
+    float h1 = sdSeg(p, {0.5f, 0.5f}, {0.5f, 0.30f}, 0.036f);
+    float h2 = sdSeg(p, {0.5f, 0.5f}, {0.66f, 0.58f}, 0.036f);
+    return U(ring, U(h1, h2));
+}
+
+float iconFolder(V2 p) {
+    float body = sdBox(p, {0.50f, 0.56f}, {0.35f, 0.23f}, 0.05f);
+    float tab  = sdBox(p, {0.33f, 0.32f}, {0.16f, 0.07f}, 0.03f);
+    float full = U(body, tab);
+    float inner = sdBox(p, {0.50f, 0.58f}, {0.28f, 0.16f}, 0.03f);
+    return Sub(full, inner);
+}
+
+float iconSdCard(V2 p) {
+    float body = sdBox(p, {0.50f, 0.50f}, {0.28f, 0.35f}, 0.05f);
+    // Cut top-right corner
+    float cut = (p.x - p.y) - 0.42f;
+    body = std::fmax(body, cut);
+    float inner = sdBox(p, {0.50f, 0.53f}, {0.21f, 0.27f}, 0.03f);
+    float pins = U(sdBox(p, {0.37f, 0.33f}, {0.024f, 0.07f}, 0.01f),
+                   U(sdBox(p, {0.46f, 0.33f}, {0.024f, 0.07f}, 0.01f),
+                     sdBox(p, {0.55f, 0.33f}, {0.024f, 0.07f}, 0.01f)));
+    return U(Sub(body, inner), pins);
+}
+
+float iconInfo(V2 p) {
+    float ring = std::fabs(sdCircle(p, {0.5f, 0.5f}, 0.35f)) - 0.038f;
+    float dot = sdCircle(p, {0.5f, 0.33f}, 0.048f);
+    float stem = sdSeg(p, {0.5f, 0.46f}, {0.5f, 0.69f}, 0.042f);
+    return U(ring, U(dot, stem));
+}
+
+float iconPalette(V2 p) {
+    float outer = sdCircle(p, {0.5f, 0.5f}, 0.36f);
+    float thumbCut = sdCircle(p, {0.72f, 0.66f}, 0.14f);
+    float d = Sub(outer, thumbCut);
+    float holes = U(U(sdCircle(p, {0.34f, 0.42f}, 0.055f),
+                      sdCircle(p, {0.48f, 0.30f}, 0.055f)),
+                    U(sdCircle(p, {0.65f, 0.38f}, 0.055f),
+                      sdCircle(p, {0.36f, 0.62f}, 0.055f)));
+    return Sub(d, holes);
+}
+
+float iconSidebar(V2 p) {
+    float outer = sdBox(p, {0.5f, 0.5f}, {0.35f, 0.28f}, 0.05f);
+    float inner = sdBox(p, {0.5f, 0.5f}, {0.29f, 0.22f}, 0.03f);
+    float frame = Sub(outer, inner);
+    float div = sdSeg(p, {0.38f, 0.26f}, {0.38f, 0.74f}, 0.03f);
+    return U(frame, div);
+}
+
+float iconWarn(V2 p) {
+    float tri = sdTri(p, {0.50f, 0.18f}, {0.84f, 0.78f}, {0.16f, 0.78f}) - 0.03f;
+    float stem = sdSeg(p, {0.50f, 0.39f}, {0.50f, 0.58f}, 0.042f);
+    float dot = sdCircle(p, {0.50f, 0.70f}, 0.045f);
+    return Sub(tri, U(stem, dot));
+}
+
+float iconDownload(V2 p) {
+    float arrow = U(sdSeg(p, {0.50f, 0.20f}, {0.50f, 0.58f}, 0.042f),
+                    sdTri(p, {0.33f, 0.49f}, {0.67f, 0.49f}, {0.50f, 0.68f}));
+    float tray = U(sdSeg(p, {0.24f, 0.78f}, {0.76f, 0.78f}, 0.042f),
+                   U(sdSeg(p, {0.24f, 0.64f}, {0.24f, 0.78f}, 0.040f),
+                     sdSeg(p, {0.76f, 0.64f}, {0.76f, 0.78f}, 0.040f)));
+    return U(arrow, tray);
+}
+
+float iconTrash(V2 p) {
+    float lid = U(sdSeg(p, {0.24f, 0.28f}, {0.76f, 0.28f}, 0.038f),
+                  sdBox(p, {0.50f, 0.22f}, {0.11f, 0.04f}, 0.02f));
+    float can = sdBox(p, {0.50f, 0.56f}, {0.22f, 0.24f}, 0.04f);
+    float hollow = sdBox(p, {0.50f, 0.56f}, {0.16f, 0.18f}, 0.02f);
+    float slats = U(sdSeg(p, {0.43f, 0.43f}, {0.43f, 0.69f}, 0.025f),
+                    sdSeg(p, {0.57f, 0.43f}, {0.57f, 0.69f}, 0.025f));
+    return U(lid, U(Sub(can, hollow), slats));
+}
+
+// ---------------------------------------------------------------- cover & hero shaders
+
+float palmSilhouette(V2 p, float bx, float baseY, float scale, float lean, float aspectX) {
+    V2 q{p.x * aspectX, p.y};
+    float cbx = bx * aspectX;
+    float d = 1e9f;
+    V2 b{cbx, baseY};
+    V2 m{cbx + lean * 0.5f, baseY - 0.36f * scale};
+    V2 t{cbx + lean, baseY - 0.70f * scale};
+    d = U(d, sdSeg(q, b, m, 0.013f * scale + 0.003f));
+    d = U(d, sdSeg(q, m, t, 0.009f * scale + 0.002f));
+    for (int i = 0; i < 8; ++i) {
+        float a = (-175.f + i * 24.5f) * kPi / 180.f;
+        float L = 0.165f * scale;
+        V2 e{t.x + std::cos(a) * L, t.y + std::sin(a) * L * 0.56f + 0.055f * scale};
+        V2 mm{t.x + std::cos(a) * L * 0.52f, t.y + std::sin(a) * L * 0.38f - 0.012f * scale};
+        d = U(d, sdSeg(q, t, mm, 0.011f * scale));
+        d = U(d, sdSeg(q, mm, e, 0.007f * scale));
+    }
+    return d;
+}
 
 RGB coverSunset(V2 p, float px) {
-    // Sky
-    RGB top{52, 30, 98}, mid{226, 104, 78}, hor{255, 176, 96};
-    RGB c = p.y < 0.5f ? mix(top, mid, smooth(0.0f, 0.5f, p.y)) : mix(mid, hor, smooth(0.5f, 0.64f, p.y));
-    // Sun + glow
-    float ds = sdCircle(p, {0.56f, 0.60f}, 0.13f);
-    c = add(c, {255, 140, 70}, 0.45f * std::exp(-std::fmax(ds, 0.f) * 14.f));
-    c = mix(c, {255, 222, 150}, cov(ds, px));
-    // Skyline silhouette
-    RGB sil{34, 18, 44};
-    int col = (int)(p.x * 22.f);
-    float hgt = 0.60f - rnd(col * 7 + 3) * 0.08f;
-    if (p.x > 0.30f && p.x < 0.80f) hgt -= 0.06f + rnd(col * 13 + 1) * 0.10f;
+    RGB top{24, 52, 58}, mid{196, 114, 72}, hor{252, 186, 102};
+    RGB c = p.y < 0.48f ? mix(top, mid, smooth(0.0f, 0.48f, p.y))
+                        : mix(mid, hor, smooth(0.48f, 0.66f, p.y));
+    float ds = sdCircle(p, {0.58f, 0.58f}, 0.13f);
+    c = add(c, {255, 160, 82}, 0.42f * std::exp(-std::fmax(ds, 0.f) * 14.f));
+    c = mix(c, {255, 228, 158}, cov(ds, px));
+    // Grove houses & lowrider street vibe silhouette
+    RGB sil{20, 26, 24};
+    int col = (int)(p.x * 18.f);
+    float hgt = 0.63f - rnd(col * 7 + 3) * 0.08f;
     if (p.y > hgt) c = mix(c, sil, 0.92f);
-    if (p.y > 0.66f) c = mix(c, {22, 12, 30}, 1.f);
-    // Palm trees
-    auto palm = [&](float bx, float scale, float lean) {
-        float d = 1e9f;
-        V2 b{bx, 1.02f};
-        V2 m{bx + lean * 0.5f, 1.02f - 0.35f * scale};
-        V2 t{bx + lean, 1.02f - 0.68f * scale};
-        d = U(d, sdSeg(p, b, m, 0.014f * scale + 0.004f));
-        d = U(d, sdSeg(p, m, t, 0.011f * scale + 0.003f));
-        for (int i = 0; i < 7; ++i) {
-            float a = (-170.f + i * 27.f) * kPi / 180.f;
-            float L = 0.17f * scale;
-            V2 e{t.x + std::cos(a) * L, t.y + std::sin(a) * L * 0.55f + 0.06f * scale};
-            V2 mm{t.x + std::cos(a) * L * 0.5f, t.y + std::sin(a) * L * 0.4f - 0.01f};
-            d = U(d, sdSeg(p, t, mm, 0.012f * scale));
-            d = U(d, sdSeg(p, mm, e, 0.008f * scale));
-        }
-        return d;
-    };
-    float dp = U(palm(0.18f, 1.0f, 0.05f), palm(0.86f, 0.72f, -0.04f));
-    c = mix(c, {14, 8, 20}, cov(dp, px));
+    // Stylised green lowrider hood accent
+    float carBody = sdBox(p, {0.52f, 0.72f}, {0.28f, 0.07f}, 0.025f);
+    float carRoof = sdBox(p, {0.56f, 0.64f}, {0.15f, 0.045f}, 0.02f);
+    c = mix(c, {48, 138, 96}, cov(U(carBody, carRoof), px) * 0.90f);
+    float hl1 = sdCircle(p, {0.32f, 0.71f}, 0.020f);
+    float hl2 = sdCircle(p, {0.37f, 0.71f}, 0.020f);
+    c = mix(c, {255, 240, 185}, cov(U(hl1, hl2), px));
+
+    float dp = U(palmSilhouette(p, 0.16f, 1.02f, 0.98f, 0.05f, 1.f),
+                 palmSilhouette(p, 0.86f, 1.02f, 0.76f, -0.04f, 1.f));
+    c = mix(c, {12, 18, 16}, cov(dp, px));
     return c;
 }
 
 RGB coverHighway(V2 p, float px) {
-    RGB c = mix(RGB{6, 10, 28}, RGB{30, 46, 104}, smooth(0.0f, 0.55f, p.y));
-    // City blocks with lit windows
-    int col = (int)(p.x * 16.f);
-    float top = 0.18f + rnd(col * 31 + 5) * 0.25f;
-    if (p.y > top && p.y < 0.56f) {
-        c = mix(c, {14, 18, 36}, 0.95f);
-        int wx = (int)(p.x * 90.f), wy = (int)(p.y * 70.f);
-        float fx = p.x * 90.f - wx, fy = p.y * 70.f - wy;
-        if (fx > 0.25f && fx < 0.75f && fy > 0.2f && fy < 0.7f && rnd(wx * 977 + wy * 131) > 0.62f)
-            c = mix(c, {255, 206, 130}, 0.75f);
-    }
-    // Road
-    V2 vp{0.5f, 0.56f};
+    // Outrun sunset cyan/magenta highway matching Super3DX+NX mockup card
+    RGB top{28, 36, 98}, mid{196, 68, 146}, hor{255, 174, 96};
+    RGB c = p.y < 0.45f ? mix(top, mid, smooth(0.0f, 0.45f, p.y))
+                        : mix(mid, hor, smooth(0.45f, 0.62f, p.y));
+    float sun = sdCircle(p, {0.50f, 0.54f}, 0.15f);
+    c = mix(c, {255, 216, 122}, cov(sun, px));
+    V2 vp{0.5f, 0.58f};
     if (p.y > vp.y) {
         float t = (p.y - vp.y) / (1.f - vp.y);
-        float halfW = 0.04f + t * 0.62f;
+        c = mix(RGB{22, 24, 52}, RGB{12, 18, 34}, t);
+        float halfW = 0.06f + t * 0.60f;
         if (std::fabs(p.x - 0.5f) < halfW) {
-            c = mix(RGB{24, 26, 38}, RGB{40, 42, 56}, t);
-            // Dashed centre line
-            float lane = std::fabs(p.x - 0.5f) - (0.002f + t * 0.012f);
-            float dash = std::fmod(std::pow(t, 0.5f) * 14.f, 1.f);
-            if (lane < 0 && dash < 0.5f) c = mix(c, {230, 230, 200}, 0.8f);
-        } else {
-            c = mix(c, {10, 12, 22}, 0.9f);
+            c = mix(RGB{34, 30, 66}, RGB{24, 36, 64}, t);
         }
     }
-    // Light trails (tail lights / headlights)
-    float dr = sdSeg(p, {0.10f, 1.02f}, {0.47f, 0.57f}, 0.004f);
-    float db = sdSeg(p, {0.92f, 1.02f}, {0.53f, 0.57f}, 0.004f);
-    float dr2 = sdSeg(p, {0.25f, 1.02f}, {0.48f, 0.57f}, 0.002f);
-    c = add(c, {255, 50, 70}, 0.9f * std::exp(-std::fmax(dr, 0.f) * 60.f));
-    c = add(c, {80, 150, 255}, 0.9f * std::exp(-std::fmax(db, 0.f) * 60.f));
-    c = add(c, {255, 120, 60}, 0.6f * std::exp(-std::fmax(dr2, 0.f) * 80.f));
+    // Stylised cyan sports coupe silhouette
+    float coupe = U(sdBox(p, {0.52f, 0.72f}, {0.26f, 0.058f}, 0.024f),
+                    sdBox(p, {0.49f, 0.66f}, {0.14f, 0.042f}, 0.02f));
+    c = mix(c, {64, 188, 232}, cov(coupe, px));
+    float tl = sdBox(p, {0.31f, 0.71f}, {0.032f, 0.015f}, 0.006f);
+    c = mix(c, {255, 72, 116}, cov(tl, px));
+    float dp = U(palmSilhouette(p, 0.14f, 0.95f, 0.85f, 0.06f, 1.f),
+                 palmSilhouette(p, 0.88f, 0.95f, 0.82f, -0.05f, 1.f));
+    c = mix(c, {18, 12, 34}, cov(dp, px));
+    return c;
+}
+
+RGB coverUrbanDusk(V2 p, float px) {
+    // Moody urban avenue dusk matching reborn3DX+ mockup card
+    RGB top{38, 42, 54}, hor{96, 86, 88};
+    RGB c = mix(top, hor, smooth(0.0f, 0.62f, p.y));
+    int col = (int)(p.x * 14.f);
+    float bh = 0.24f + rnd(col * 19 + 7) * 0.30f;
+    if (std::fabs(p.x - 0.5f) < 0.14f) bh = 0.58f; // central street canyon
+    if (p.y > bh && p.y < 0.66f) {
+        c = mix(c, {24, 27, 34}, 0.92f);
+    }
+    if (p.y >= 0.66f) {
+        float t = (p.y - 0.66f) / 0.34f;
+        c = mix(RGB{30, 32, 38}, RGB{14, 16, 20}, t);
+        float lane = std::fabs(p.x - 0.5f) - (0.004f + t * 0.010f);
+        if (lane < 0.f) c = mix(c, {130, 125, 120}, 0.45f);
+    }
     (void)px;
     return c;
 }
 
-RGB coverChrome(V2 p, float px) {
-    float r = len(p.x - 0.5f, p.y - 0.45f);
-    RGB c = mix(RGB{52, 56, 66}, RGB{12, 13, 17}, smooth(0.0f, 0.75f, r));
-    // Diagonal speed streaks
-    for (int i = 0; i < 5; ++i) {
-        float k = -0.3f + i * 0.33f + rnd(i * 17) * 0.1f;
-        float d = std::fabs(p.x - p.y * 0.55f - k);
-        c = add(c, {160, 170, 190}, 0.10f * std::exp(-d * d * 9000.f));
+RGB heroScene(V2 p, int style, float aspectX, float px) {
+    if (style == 0) {
+        // Panoramic Grove Street golden sunset + palms + powerlines
+        RGB skyTop{18, 46, 44};
+        RGB skyMid{92, 108, 78};
+        RGB skyGold{218, 152, 86};
+        RGB c = p.y < 0.48f ? mix(skyTop, skyMid, smooth(0.0f, 0.48f, p.y))
+                            : mix(skyMid, skyGold, smooth(0.48f, 0.85f, p.y));
+        float sunD = len((p.x - 0.52f) * aspectX, p.y - 0.62f);
+        c = add(c, {255, 185, 100}, 0.50f * std::exp(-sunD * 3.2f));
+
+        // Subtle neighborhood rooftops along horizon
+        int hCol = (int)(p.x * 26.f);
+        float roofY = 0.72f - rnd(hCol * 11 + 5) * 0.10f;
+        if (p.y > roofY) c = mix(c, {18, 28, 24}, 0.88f);
+
+        // Powerline wires sweeping gently across sky
+        for (int w = 0; w < 3; ++w) {
+            float sag = 0.055f * std::sin(p.x * kPi);
+            float wy = 0.48f + w * 0.032f + sag - p.x * 0.05f;
+            if (std::fabs(p.y - wy) < 0.0035f) c = mix(c, {16, 24, 22}, 0.72f);
+        }
+
+        // Row of California palms across panorama
+        float dp = 1e9f;
+        dp = U(dp, palmSilhouette(p, 0.24f, 0.96f, 0.95f, -0.05f, aspectX));
+        dp = U(dp, palmSilhouette(p, 0.34f, 0.96f, 1.12f, 0.06f, aspectX));
+        dp = U(dp, palmSilhouette(p, 0.44f, 0.98f, 0.72f, 0.03f, aspectX));
+        dp = U(dp, palmSilhouette(p, 0.56f, 0.98f, 0.68f, -0.03f, aspectX));
+        dp = U(dp, palmSilhouette(p, 0.65f, 0.96f, 1.05f, 0.05f, aspectX));
+        dp = U(dp, palmSilhouette(p, 0.78f, 0.96f, 0.88f, -0.06f, aspectX));
+        c = mix(c, {13, 21, 19}, cov(dp, px * aspectX) * 0.92f);
+        return c;
     }
-    // Shield outline
-    float shield = U(sdBox(p, {0.5f, 0.38f}, {0.24f, 0.14f}, 0.03f),
-                     sdTri(p, {0.26f, 0.46f}, {0.74f, 0.46f}, {0.5f, 0.78f}));
-    float ring = std::fabs(shield) - 0.016f;
-    // Stylised "R"
-    float w = 0.028f;
-    float R = sdSeg(p, {0.43f, 0.32f}, {0.43f, 0.62f}, w);
-    R = U(R, sdSeg(p, {0.43f, 0.32f}, {0.51f, 0.32f}, w));
-    R = U(R, sdSeg(p, {0.43f, 0.48f}, {0.51f, 0.48f}, w));
-    R = U(R, sdArc(p, {0.51f, 0.40f}, 0.08f, w, -90.f, 90.f));
-    R = U(R, sdSeg(p, {0.50f, 0.48f}, {0.60f, 0.62f}, w));
-    RGB silver = mix(RGB{235, 238, 245}, RGB{120, 126, 140}, smooth(0.25f, 0.75f, p.y));
-    c = mix(c, silver, cov(U(ring, R), px));
+    if (style == 1) {
+        // Wangan Midnight neon sunset panorama
+        RGB c = p.y < 0.52f ? mix(RGB{14, 24, 62}, RGB{132, 48, 114}, smooth(0.f, 0.52f, p.y))
+                            : mix(RGB{132, 48, 114}, RGB{238, 146, 84}, smooth(0.52f, 0.86f, p.y));
+        int col = (int)(p.x * 38.f);
+        float bh = 0.36f + rnd(col * 23 + 3) * 0.34f;
+        if (p.y > bh) c = mix(c, {14, 18, 32}, 0.88f);
+        return c;
+    }
+    if (style == 2) {
+        // Moody urban skyline panorama
+        RGB c = mix(RGB{20, 25, 34}, RGB{68, 64, 72}, smooth(0.f, 0.78f, p.y));
+        int col = (int)(p.x * 34.f);
+        float bh = 0.30f + rnd(col * 29 + 9) * 0.38f;
+        if (std::fabs(p.x - 0.52f) < 0.08f) bh = 0.74f;
+        if (p.y > bh) c = mix(c, {15, 18, 24}, 0.90f);
+        return c;
+    }
+    // Style 3: Sleek Grove Emerald glass/tech backdrop for Custom & Utilities
+    RGB c = mix(RGB{10, 20, 20}, RGB{18, 56, 40}, smooth(0.f, 0.8f, p.x));
+    float gx = std::fabs(std::fmod(p.x * 24.f, 1.f) - 0.5f);
+    float gy = std::fabs(std::fmod(p.y * 8.f, 1.f) - 0.5f);
+    if (gx > 0.47f || gy > 0.46f) c = add(c, {46, 204, 112}, 0.08f);
     return c;
+}
+
+void applyHeroObsidianFade(SDL_Surface* dst) {
+    if (!dst) return;
+    const RGB obs{9, 14, 17};
+    for (int y = 0; y < dst->h; ++y) {
+        float v = y / (float)std::max(1, dst->h - 1);
+        float botFade = smooth(0.42f, 0.98f, v);
+        float topFade = (1.f - smooth(0.0f, 0.14f, v)) * 0.45f;
+        uint8_t* row = (uint8_t*)dst->pixels + y * dst->pitch;
+        for (int x = 0; x < dst->w; ++x) {
+            float u = x / (float)std::max(1, dst->w - 1);
+            // Darken left & right flanks so hero typography and emerald ambient glow blend seamlessly
+            float leftFade  = (1.f - smooth(0.0f, 0.28f, u)) * 0.72f;
+            float rightFade = smooth(0.74f, 1.0f, u) * 0.68f;
+            float k = clampf(std::fmax(botFade, std::fmax(topFade, std::fmax(leftFade, rightFade))), 0.f, 1.f);
+            row[x * 4 + 0] = (uint8_t)mixf(row[x * 4 + 0], obs.r, k);
+            row[x * 4 + 1] = (uint8_t)mixf(row[x * 4 + 1], obs.g, k);
+            row[x * 4 + 2] = (uint8_t)mixf(row[x * 4 + 2], obs.b, k);
+            row[x * 4 + 3] = (uint8_t)((1.f - botFade * 0.96f) * 255.f + 0.5f);
+        }
+    }
 }
 
 } // namespace
@@ -352,8 +593,12 @@ bool IconSet::build(SDL_Renderer* ren, int size) {
     using Fn = float (*)(V2);
     static const Fn fns[(int)Icon::Count] = {
         iconUpdate, iconGamepad, iconGear, iconLog, iconTrophy, iconLock,
+        iconCamera, iconMusic, iconCommunity, iconCpu,
+        iconPlay, iconPause, iconStop, iconPrev, iconNext, iconShuffle, iconRepeat,
         iconWifiDot, iconWifiArc1, iconWifiArc2, iconWifiArc3,
         iconCheck, iconCross,
+        iconPlus, iconClock, iconFolder, iconSdCard, iconInfo, iconPalette, iconSidebar,
+        iconWarn, iconDownload, iconTrash,
     };
     bool ok = true;
     for (int i = 0; i < (int)Icon::Count; ++i) {
@@ -377,7 +622,7 @@ SDL_Texture* buildCover(SDL_Renderer* ren, int style, int size) {
     switch (style) {
         case 0: s = rasterColor(size, kCoverRadius, coverSunset); break;
         case 1: s = rasterColor(size, kCoverRadius, coverHighway); break;
-        default: s = rasterColor(size, kCoverRadius, coverChrome); break;
+        default: s = rasterColor(size, kCoverRadius, coverUrbanDusk); break;
     }
     return toTexture(ren, s);
 }
@@ -394,14 +639,12 @@ SDL_Texture* loadUserCover(SDL_Renderer* ren, const std::string& path, int size)
         SDL_FreeSurface(src);
         return nullptr;
     }
-    // Centre crop to square.
     int side = src->w < src->h ? src->w : src->h;
     SDL_Rect sr{(src->w - side) / 2, (src->h - side) / 2, side, side};
     SDL_Rect dr{0, 0, size, size};
     if (SDL_SoftStretchLinear(src, &sr, dst, &dr) != 0) SDL_BlitScaled(src, &sr, dst, &dr);
     SDL_FreeSurface(src);
 
-    // Rounded-corner alpha mask.
     const float inv = 1.f / size;
     for (int y = 0; y < size; ++y) {
         uint8_t* row = (uint8_t*)dst->pixels + y * dst->pitch;
@@ -415,6 +658,57 @@ SDL_Texture* loadUserCover(SDL_Renderer* ren, const std::string& path, int size)
             row[x * 4 + 3] = (uint8_t)(row[x * 4 + 3] * m);
         }
     }
+    return toTexture(ren, dst);
+}
+
+SDL_Texture* buildHero(SDL_Renderer* ren, int style, int w, int h) {
+    SDL_Surface* s = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_RGBA32);
+    if (!s) return nullptr;
+    const float aspectX = (float)w / (float)std::max(1, h);
+    const float invH = 1.f / (float)std::max(1, h);
+    for (int y = 0; y < h; ++y) {
+        uint8_t* row = (uint8_t*)s->pixels + y * s->pitch;
+        for (int x = 0; x < w; ++x) {
+            V2 p{(x + 0.5f) / (float)w, (y + 0.5f) / (float)h};
+            RGB c = heroScene(p, style, aspectX, invH);
+            row[x * 4 + 0] = (uint8_t)clampf(c.r, 0.f, 255.f);
+            row[x * 4 + 1] = (uint8_t)clampf(c.g, 0.f, 255.f);
+            row[x * 4 + 2] = (uint8_t)clampf(c.b, 0.f, 255.f);
+            row[x * 4 + 3] = 255;
+        }
+    }
+    applyHeroObsidianFade(s);
+    return toTexture(ren, s);
+}
+
+SDL_Texture* loadUserHero(SDL_Renderer* ren, const std::string& path, int w, int h) {
+    SDL_Surface* raw = IMG_Load(path.c_str());
+    if (!raw) return nullptr;
+    SDL_Surface* src = SDL_ConvertSurfaceFormat(raw, SDL_PIXELFORMAT_RGBA32, 0);
+    SDL_FreeSurface(raw);
+    if (!src) return nullptr;
+
+    SDL_Surface* dst = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_RGBA32);
+    if (!dst) {
+        SDL_FreeSurface(src);
+        return nullptr;
+    }
+
+    float dstAspect = (float)w / (float)std::max(1, h);
+    float srcAspect = (float)src->w / (float)std::max(1, src->h);
+    SDL_Rect sr{0, 0, src->w, src->h};
+    if (srcAspect > dstAspect) {
+        sr.w = std::max(1, (int)std::lround(src->h * dstAspect));
+        sr.x = (src->w - sr.w) / 2;
+    } else if (srcAspect < dstAspect) {
+        sr.h = std::max(1, (int)std::lround(src->w / dstAspect));
+        sr.y = (src->h - sr.h) / 2;
+    }
+    SDL_Rect dr{0, 0, w, h};
+    if (SDL_SoftStretchLinear(src, &sr, dst, &dr) != 0) SDL_BlitScaled(src, &sr, dst, &dr);
+    SDL_FreeSurface(src);
+
+    applyHeroObsidianFade(dst);
     return toTexture(ren, dst);
 }
 

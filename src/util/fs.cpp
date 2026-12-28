@@ -36,8 +36,42 @@ int countFiles(const std::string& dir) {
     return n;
 }
 
+namespace {
+
+void accumDirSize(const std::string& dir, int depth, int maxDepth, int& budget, int64_t& total) {
+    if (depth > maxDepth || budget <= 0) return;
+    DIR* d = opendir(dir.c_str());
+    if (!d) return;
+    while (budget > 0) {
+        struct dirent* e = readdir(d);
+        if (!e) break;
+        if (e->d_name[0] == '.' &&
+            (e->d_name[1] == '\0' || (e->d_name[1] == '.' && e->d_name[2] == '\0'))) {
+            continue;
+        }
+        --budget;
+        std::string full = dir + "/" + e->d_name;
+        struct stat st;
+        if (stat(full.c_str(), &st) != 0) continue;
+        if (S_ISREG(st.st_mode)) {
+            total += (int64_t)st.st_size;
+        } else if (S_ISDIR(st.st_mode) && depth < maxDepth) {
+            accumDirSize(full, depth + 1, maxDepth, budget, total);
+        }
+    }
+    closedir(d);
+}
+
+} // namespace
+
+int64_t dirSizeBounded(const std::string& dir, int maxDepth, int maxEntries) {
+    int64_t total = 0;
+    int budget = maxEntries;
+    accumDirSize(dir, 0, maxDepth, budget, total);
+    return total;
+}
+
 bool mkdirs(const std::string& path) {
-    // Skip the device prefix ("sdmc:/").
     size_t start = path.find(":/");
     start = (start == std::string::npos) ? 1 : start + 2;
     for (size_t i = start; i <= path.size(); ++i) {
@@ -68,7 +102,6 @@ std::vector<std::string> tailLines(const std::string& path, size_t maxBytes, siz
     fclose(f);
     buf.resize(got);
 
-    // Drop a partial first line if we started mid-file.
     size_t pos = 0;
     if (start > 0) {
         size_t nl = buf.find('\n');
@@ -80,7 +113,6 @@ std::vector<std::string> tailLines(const std::string& path, size_t maxBytes, siz
         if (nl == std::string::npos) nl = buf.size();
         std::string line = buf.substr(pos, nl - pos);
         if (!line.empty() && line.back() == '\r') line.pop_back();
-        // Replace tabs / control chars so the renderer never chokes.
         for (char& c : line) {
             if (c == '\t') c = ' ';
             else if ((unsigned char)c < 0x20) c = '?';
@@ -88,7 +120,6 @@ std::vector<std::string> tailLines(const std::string& path, size_t maxBytes, siz
         lines.push_back(std::move(line));
         pos = nl + 1;
     }
-    // Trim trailing empty lines.
     while (!lines.empty() && lines.back().empty()) lines.pop_back();
     if (lines.size() > maxLines) lines.erase(lines.begin(), lines.end() - (long)maxLines);
     return lines;
@@ -135,6 +166,72 @@ bool atomicWrite(const std::string& path, const std::string& data) {
         return false;
     }
     return true;
+}
+
+bool safeRename(const std::string& src, const std::string& dst) {
+    if (src == dst) return true;
+    if (!exists(src)) return false;
+    // Mandatory HorizonOS fsdev guardrail: remove(dst) before rename(src, dst).
+    if (exists(dst)) {
+        if (remove(dst.c_str()) != 0 && exists(dst)) return false;
+    }
+    return rename(src.c_str(), dst.c_str()) == 0;
+}
+
+bool copyFileAtomic(const std::string& src, const std::string& dst) {
+    FILE* in = fopen(src.c_str(), "rb");
+    if (!in) return false;
+
+    const std::string tmp = dst + ".tmp";
+    remove(tmp.c_str());
+    FILE* out = fopen(tmp.c_str(), "wb");
+    if (!out) {
+        fclose(in);
+        return false;
+    }
+
+    char buf[16384];
+    bool ok = true;
+    while (true) {
+        size_t got = fread(buf, 1, sizeof(buf), in);
+        if (got > 0) {
+            if (fwrite(buf, 1, got, out) != got) {
+                ok = false;
+                break;
+            }
+        }
+        if (got < sizeof(buf)) {
+            if (ferror(in)) ok = false;
+            break;
+        }
+    }
+    ok = (fflush(out) == 0) && ok;
+    ok = (fclose(out) == 0) && ok;
+    fclose(in);
+
+    if (!ok) {
+        remove(tmp.c_str());
+        return false;
+    }
+    return safeRename(tmp, dst);
+}
+
+int cleanDirFiles(const std::string& dir) {
+    DIR* d = opendir(dir.c_str());
+    if (!d) return 0;
+    std::vector<std::string> targets;
+    while (struct dirent* e = readdir(d)) {
+        if (e->d_name[0] == '.') continue;
+        std::string full = dir + "/" + e->d_name;
+        if (isFile(full)) targets.push_back(std::move(full));
+    }
+    closedir(d);
+
+    int removed = 0;
+    for (const std::string& p : targets) {
+        if (remove(p.c_str()) == 0) ++removed;
+    }
+    return removed;
 }
 
 } // namespace fsx

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -11,6 +12,9 @@ bool isFile(const std::string& path);
 
 // Number of regular files directly inside `dir`, or -1 if `dir` is missing.
 int countFiles(const std::string& dir);
+
+// Bounded recursive byte size of `dir` (caps traversal depth/entries so UI never stalls).
+int64_t dirSizeBounded(const std::string& dir, int maxDepth = 3, int maxEntries = 2500);
 
 // mkdir -p (each component, EEXIST ignored).
 bool mkdirs(const std::string& path);
@@ -24,5 +28,14 @@ bool readAll(const std::string& path, std::string& out, size_t maxBytes = 64 * 1
 // Switch-safe replace: write <path>.tmp -> remove(path) -> rename(tmp, path).
 // (fsdev rename() fails with EEXIST if the destination exists.)
 bool atomicWrite(const std::string& path, const std::string& data);
+
+// Switch-safe rename: ALWAYS calls remove(dst) before rename(src, dst) to prevent EEXIST on sdmc:/.
+bool safeRename(const std::string& src, const std::string& dst);
+
+// Switch-safe file copy via <dst>.tmp -> remove(dst) -> rename(tmp, dst).
+bool copyFileAtomic(const std::string& src, const std::string& dst);
+
+// Deletes non-essential `.tmp` / cache files directly inside `dir`; returns count removed.
+int cleanDirFiles(const std::string& dir);
 
 } // namespace fsx

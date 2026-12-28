@@ -8,6 +8,8 @@
 #include <unordered_map>
 #include <vector>
 
+enum class ThemeId : int;
+
 struct Color {
     uint8_t r, g, b, a;
     constexpr Color(uint8_t r_ = 255, uint8_t g_ = 255, uint8_t b_ = 255, uint8_t a_ = 255)
@@ -20,8 +22,8 @@ struct Color {
 
 enum class HAlign { Left, Center, Right };
 
-// Switch face buttons used in prompts.
-enum class Btn { None, A, B, X, Y, Plus, Minus, L, R };
+// Switch buttons used in prompts.
+enum class Btn { None, A, B, X, Y, Plus, Minus, L, R, ZL, ZR };
 
 class Renderer {
 public:
@@ -35,9 +37,18 @@ public:
 
     SDL_Renderer* sdl() const { return ren_; }
 
+    void setTextScale(float scale) {
+        textScale_ = (scale < 0.85f) ? 0.85f : (scale > 1.25f ? 1.25f : scale);
+    }
+    float textScale() const { return textScale_; }
+
     void beginFrame();
     void endFrame();
     void endFrameFade(float fadeToBlack);   // 0..1 overlay before present
+
+    // Clipping for scrollable panels (strictly above FooterBar).
+    void setClip(const SDL_FRect& r);
+    void clearClip();
 
     // ---- Text (y = vertical centre of the line) ----
     int  textWidth(const std::string& s, int size, bool bold = false);
@@ -58,15 +69,21 @@ public:
     void strokeRoundRect(const SDL_FRect& r, float radius, float thickness, Color c);
     void fillCircle(float cx, float cy, float radius, Color c);
     void vGradient(const SDL_FRect& r, Color top, Color bottom);
+    void hGradient(const SDL_FRect& r, Color left, Color right);
     void texture(SDL_Texture* t, const SDL_FRect& dst, Color mod = Color());
+    void textureCover(SDL_Texture* t, const SDL_FRect& dst, Color mod = Color());
 
-    // Animated royal-blue wave background.
-    void background(float timeSec);
+    // Cached obsidian + ambient radial glow background (zero CPU per-pixel work per frame).
+    // `glowPct`: 0 = off, 60 = default medium, 100 = high.
+    void background(float timeSec, ThemeId theme, int glowPct = 60);
 
     // Releases cached text textures not used for a while.
     void trimCache();
 
 private:
+    void rebuildBgTexture(ThemeId theme, int glowPct);
+    int  scaledSize(int size) const;
+
     TTF_Font* font(int size, bool bold);
     TTF_Font* extFont(int size);
     struct TextTex {
@@ -86,11 +103,14 @@ private:
     const void* extData_ = nullptr;
     size_t extSize_ = 0;
     bool extOk_ = false;
+    float textScale_ = 1.0f;
 
     std::map<int, TTF_Font*> fonts_;      // key: size*2 + bold
     std::map<int, TTF_Font*> extFonts_;
     std::unordered_map<std::string, TextTex> textCache_;
     std::map<int, SDL_Texture*> corners_; // key: radius*256 + thickness
     SDL_Texture* bgTex_ = nullptr;
+    int bgThemeIdx_ = -1;
+    int bgGlowPct_ = -1;
     uint32_t frame_ = 0;
 };

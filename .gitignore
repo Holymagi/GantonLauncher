@@ -1,5 +1,17 @@
+# Build output
 build/
+build-*/
 *.nro
 *.elf
 *.nacp
 *.map
+
+# Local-only artwork: official / third-party images never enter git or a public release.
+# Only assets/launcher_icon.jpg (the public 256x256 .nro icon) is tracked.
+/assets/*
+!/assets/launcher_icon.jpg
+/sdcard_art/
+
+# Local secrets (SteamGridDB API key)
+steamgriddb.key
+*.key

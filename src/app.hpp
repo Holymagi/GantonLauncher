@@ -1,17 +1,32 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
+#include "audio/audio_manager.hpp"
 #include "config/games.hpp"
 #include "config/settings.hpp"
 #include "net/updater.hpp"
 #include "platform/switch_sys.hpp"
+#include "ui/components.hpp"
 #include "ui/dashboard.hpp"
 #include "ui/icons.hpp"
-#include "ui/modals.hpp"
 #include "ui/renderer.hpp"
+#include "ui/screen_detail.hpp"
+#include "ui/screen_device.hpp"
+#include "ui/screen_gallery.hpp"
+#include "ui/screen_music.hpp"
+#include "ui/screen_settings.hpp"
 
 #include <string>
 #include <switch.h>
 #include <vector>
+
+enum class ActiveScreen {
+    Home = 0,
+    GameDetail,
+    Music,
+    Gallery,
+    DeviceCheck,
+    Settings,
+};
 
 class App {
 public:
@@ -21,30 +36,67 @@ public:
     void shutdown();
 
 private:
-    void handleDashboardButtons(uint64_t down, uint64_t nav);
-    void handleTap(float x, float y);
-    void handleModalCmd(ModalCmd cmd);
-    void activateFocused();
-    void toggleCarlModMode();
-    void openUpdaterModal();
+    void rebuildArtwork(Renderer& r);
+    void freeArtwork();
+
+    void navigateTo(ActiveScreen next);
+    void navigateBack();
+    void openMusicScreen(Renderer& r);
+    void openGalleryScreen();
+    void openDeviceCheckScreen();
+    void openSettingsScreen(Renderer& r, SettingsTab tab, int gameSlot = -1);
+
+    void handleDashboardButtons(Renderer& r, uint64_t down, uint64_t nav);
+    void handleDetailCmd(Renderer& r, DetailCmd cmd);
+    void handleMusicCmd(Renderer& r, MusicCmd cmd);
+    void handleGalleryCmd(GalleryCmd cmd);
+    void handleDeviceCmd(DeviceCmd cmd);
+    void handleSettingsCmd(Renderer& r, SettingsCmd cmd);
+    void handleTap(Renderer& r, float x, float y);
+
+    void activateFocused(Renderer& r);
+    void openGameDetail(int gameIdx);
+    void launchGameSlot(int gameIdx);
+    void rescanCustomGames(Renderer& r);
+    void requestExit();
+    void beginChainload(const std::string& targetNro, const std::string& label);
 
     GameRegistry games_;
     Settings settings_;
     Updater updater_;
+    AudioManager audio_;
     sys::Status sysStatus_;
     bool fullRam_ = false;
 
     IconSet icons_;
     std::vector<SDL_Texture*> covers_;
+    std::vector<SDL_Texture*> heroes_;
+    SDL_Texture* utilHero_ = nullptr;
+
+    ActiveScreen screen_ = ActiveScreen::Home;
+    ActiveScreen prevScreen_ = ActiveScreen::Home;
+    float screenFadeIn_ = 1.f;
+
     Dashboard dash_;
-    Modals modals_;
+    GameDetailScreen detail_;
+    MusicScreen musicScreen_;
+    GalleryScreen galleryScreen_;
+    DeviceCheckScreen deviceScreen_;
+    SettingsScreen settingsScreen_;
+    ui::ToastManager toast_;
 
     PadState pad_ = {};
     PadRepeater rep_ = {};
 
+    // Unified 1280x720 touchscreen state (HID + SDL finger/mouse fallback)
+    static constexpr float kDragThresholdPx = 14.f;
     bool touchDown_ = false;
+    bool touchDragging_ = false;
+    bool touchCapturedBySlider_ = false;
     float touchStartX_ = 0.f, touchStartY_ = 0.f;
     float touchLastX_ = 0.f, touchLastY_ = 0.f;
+    bool sdlPointerDown_ = false;
+    float sdlPointerX_ = 0.f, sdlPointerY_ = 0.f;
 
     bool running_ = true;
     bool launching_ = false;
@@ -53,6 +105,8 @@ private:
 
     int confirmGame_ = -1;
     float confirmTimer_ = 0.f;
+    float exitConfirmTimer_ = 0.f;
     float sysPollTimer_ = 0.f;
     float time_ = 0.f;
+    float uiFps_ = 60.f;
 };

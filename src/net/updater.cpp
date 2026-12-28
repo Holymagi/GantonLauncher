@@ -2,6 +2,7 @@
 #include "net/updater.hpp"
 
 #include "net/sha256.hpp"
+#include "platform/switch_sys.hpp"
 #include "util/fs.hpp"
 
 #include <curl/curl.h>
@@ -57,7 +58,6 @@ SemVer parseSemVer(const std::string& raw) {
         }
     }
 
-    // Skip any extra numeric segments before '-' or '+'.
     while (i < raw.size() && (raw[i] == '.' || std::isdigit((unsigned char)raw[i]))) ++i;
 
     if (i < raw.size() && raw[i] == '-') {
@@ -74,17 +74,14 @@ std::string normalizeSelfNroPath(const char* argv0) {
     if (!argv0 || !argv0[0]) return Updater::kDefaultSelfNro;
 
     std::string p(argv0);
-    // Strip optional surrounding quotes passed by some loaders.
     if (p.size() >= 2 && p.front() == '"' && p.back() == '"') {
         p = p.substr(1, p.size() - 2);
     }
-    // Trim whitespace.
     size_t a = p.find_first_not_of(" \t\r\n");
     if (a == std::string::npos) return Updater::kDefaultSelfNro;
     size_t b = p.find_last_not_of(" \t\r\n");
     p = p.substr(a, b - a + 1);
 
-    // Some Switch loaders pass `/switch/...` without the `sdmc:` device prefix.
     if (startsWith(p, "/switch/")) {
         p = "sdmc:" + p;
     }
@@ -107,7 +104,6 @@ int semverCompare(const std::string& a, const std::string& b) {
         if (va.num[i] > vb.num[i]) return 1;
     }
 
-    // SemVer 2.0: a version with a pre-release tag has lower precedence than normal release.
     if (va.prerelease.empty() && vb.prerelease.empty()) return 0;
     if (!va.prerelease.empty() && vb.prerelease.empty()) return -1;
     if (va.prerelease.empty() && !vb.prerelease.empty()) return 1;
@@ -130,8 +126,7 @@ bool isAllowedDestPath(const std::string& dest) {
     for (unsigned char c : dest) {
         if (c < 0x20 || c >= 0x7f || c == '\\') return false;
     }
-    // Reject path traversal or empty path segments after "sdmc:/".
-    const std::string rel = dest.substr(6); // "/switch/..."
+    const std::string rel = dest.substr(6);
     if (rel.find("//") != std::string::npos) return false;
     if (rel.find("/../") != std::string::npos || endsWith(rel, "/..")) return false;
     if (rel.find("/./") != std::string::npos || endsWith(rel, "/.")) return false;
@@ -155,6 +150,11 @@ using SteadyClock = std::chrono::steady_clock;
 
 constexpr size_t kMaxManifestBytes = 512 * 1024;
 
+std::string toLowerAscii(std::string s) {
+    for (char& c : s) c = (char)std::tolower((unsigned char)c);
+    return s;
+}
+
 std::string basenameOf(const std::string& p) {
     size_t s = p.find_last_of('/');
     return s == std::string::npos ? p : p.substr(s + 1);
@@ -166,6 +166,53 @@ std::string parentDirOf(const std::string& p) {
     size_t dev = p.find(":/");
     if (dev != std::string::npos && s <= dev + 1) return {};
     return p.substr(0, s);
+}
+
+// Extracts lowercased hostname from an HTTPS URL (returns empty string if malformed).
+std::string extractHostLower(const std::string& url) {
+    size_t scheme = url.find("://");
+    if (scheme == std::string::npos) return {};
+    size_t start = scheme + 3;
+    size_t end = url.find_first_of("/:?#", start);
+    if (end == std::string::npos) end = url.size();
+    if (end <= start) return {};
+    return toLowerAscii(url.substr(start, end - start));
+}
+
+bool hostEndsWith(const std::string& host, const char* suffix) {
+    size_t n = std::strlen(suffix);
+    return host.size() >= n && host.compare(host.size() - n, n, suffix) == 0;
+}
+
+// True iff `url` points to an official GitHub / GitHub CDN hostname (not an ISP isolir portal).
+bool isGenuineGithubHost(const std::string& url) {
+    std::string h = extractHostLower(url);
+    if (h.empty()) return false;
+    return h == "github.com" || h == "raw.githubusercontent.com" ||
+           hostEndsWith(h, ".github.com") || hostEndsWith(h, ".githubusercontent.com") ||
+           hostEndsWith(h, ".githubassets.com");
+}
+
+bool looksLikeHtmlResponse(const std::string& contentType, const std::string& bodySample) {
+    std::string ct = toLowerAscii(contentType);
+    if (ct.find("text/html") != std::string::npos ||
+        ct.find("application/xhtml") != std::string::npos) {
+        return true;
+    }
+
+    size_t i = 0;
+    // Skip UTF-8 BOM & leading whitespace.
+    if (bodySample.size() >= 3 && (unsigned char)bodySample[0] == 0xEF &&
+        (unsigned char)bodySample[1] == 0xBB && (unsigned char)bodySample[2] == 0xBF) {
+        i = 3;
+    }
+    while (i < bodySample.size() && std::isspace((unsigned char)bodySample[i])) ++i;
+    if (i >= bodySample.size() || bodySample[i] != '<') return false;
+
+    std::string head = toLowerAscii(bodySample.substr(i, std::min<size_t>(32, bodySample.size() - i)));
+    return head.find("<!doctype") == 0 || head.find("<html") == 0 || head.find("<head") == 0 ||
+           head.find("<body") == 0 || head.find("<meta") == 0 || head.find("<script") == 0 ||
+           head.find("<!--") == 0;
 }
 
 const char* jStr(const json_t* obj, const char* key, const char* def = "") {
@@ -225,7 +272,7 @@ size_t writeMemCb(char* ptr, size_t size, size_t nmemb, void* userdata) {
     MemWriteCtx* ctx = static_cast<MemWriteCtx*>(userdata);
     size_t total = size * nmemb;
     if (!ctx || !ctx->buf) return 0;
-    if (ctx->buf->size() + total > ctx->maxBytes) return 0; // abort oversized payload
+    if (ctx->buf->size() + total > ctx->maxBytes) return 0;
     ctx->buf->append(ptr, total);
     return total;
 }
@@ -233,6 +280,7 @@ size_t writeMemCb(char* ptr, size_t size, size_t nmemb, void* userdata) {
 struct FileWriteCtx {
     FILE* file = nullptr;
     bool ioError = false;
+    std::string headSample;
 };
 
 size_t writeFileCb(char* ptr, size_t size, size_t nmemb, void* userdata) {
@@ -240,12 +288,16 @@ size_t writeFileCb(char* ptr, size_t size, size_t nmemb, void* userdata) {
     size_t total = size * nmemb;
     if (!ctx || !ctx->file) return 0;
     if (total == 0) return 0;
+    if (ctx->headSample.size() < 64) {
+        size_t take = std::min<size_t>(64 - ctx->headSample.size(), total);
+        ctx->headSample.append(ptr, take);
+    }
     size_t written = fwrite(ptr, 1, total, ctx->file);
     if (written != total) ctx->ioError = true;
     return written;
 }
 
-void configureCurlCommon(CURL* curl, const std::string& url, XferCtx* xfer) {
+void configureCurlCommon(CURL* curl, const std::string& url, XferCtx* xfer, bool useRomfsCa) {
     curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
     curl_easy_setopt(curl, CURLOPT_USERAGENT, Updater::kUserAgent);
     // Worker std::thread safety: never use POSIX signals for DNS/timeouts.
@@ -255,7 +307,17 @@ void configureCurlCommon(CURL* curl, const std::string& url, XferCtx* xfer) {
     curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS, (long)CURLPROTO_HTTPS);
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
     curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 5L);
-    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 10L);
+
+    // Strictly verify TLS peer certificate and hostname.
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
+    if (useRomfsCa) {
+        curl_easy_setopt(curl, CURLOPT_CAINFO, Updater::kCaBundlePath);
+    } else {
+        curl_easy_setopt(curl, CURLOPT_CAINFO, nullptr);
+    }
+
+    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 12L);
     curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, 1024L);
     curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, 15L);
     curl_easy_setopt(curl, CURLOPT_FAILONERROR, 1L);
@@ -264,17 +326,62 @@ void configureCurlCommon(CURL* curl, const std::string& url, XferCtx* xfer) {
     curl_easy_setopt(curl, CURLOPT_XFERINFODATA, xfer);
 }
 
-UpdateErr classifyCurlError(CURLcode res, long httpCode) {
+UpdateErr classifyCurlError(CURLcode res, long httpCode, const std::string& effectiveUrl,
+                            int* outHttpCode) {
+    if (outHttpCode) *outHttpCode = 0;
     if (res == CURLE_ABORTED_BY_CALLBACK) return UpdateErr::Cancelled;
-    if (res == CURLE_COULDNT_RESOLVE_HOST || res == CURLE_COULDNT_RESOLVE_PROXY ||
-        res == CURLE_COULDNT_CONNECT) {
-        return UpdateErr::NoNetwork;
+
+    // Redirected away from GitHub/githubusercontent -> ISP captive portal / isolir hijack.
+    if (!effectiveUrl.empty() && !isGenuineGithubHost(effectiveUrl)) {
+        return UpdateErr::IsolirOrSsl;
     }
-    if (httpCode >= 400 || res == CURLE_HTTP_RETURNED_ERROR || res == CURLE_OPERATION_TIMEDOUT ||
-        res == CURLE_SSL_CONNECT_ERROR || res == CURLE_RECV_ERROR) {
-        return UpdateErr::HttpError;
+
+    // SSL peer verification failure, clock out of sync, or SSL MITM / captive portal.
+    // Note: in libcurl, CURLE_SSL_CACERT is an alias of CURLE_PEER_FAILED_VERIFICATION (60).
+    if (res == CURLE_PEER_FAILED_VERIFICATION || res == CURLE_SSL_CACERT_BADFILE ||
+        res == CURLE_SSL_CONNECT_ERROR || res == CURLE_SSL_CERTPROBLEM ||
+        res == CURLE_SSL_CIPHER || res == CURLE_SSL_ISSUER_ERROR ||
+        res == CURLE_SSL_PINNEDPUBKEYNOTMATCH || res == CURLE_SSL_INVALIDCERTSTATUS ||
+        res == CURLE_TOO_MANY_REDIRECTS) {
+        return UpdateErr::IsolirOrSsl;
     }
-    return UpdateErr::HttpError;
+
+    // DNS resolution error / blocked by router, Pi-hole, or Switch DNS config.
+    if (res == CURLE_COULDNT_RESOLVE_HOST || res == CURLE_COULDNT_RESOLVE_PROXY) {
+        return UpdateErr::DnsError;
+    }
+
+    // Connection dropped, no internet route, or operation timed out.
+    if (res == CURLE_OPERATION_TIMEDOUT || res == CURLE_COULDNT_CONNECT ||
+        res == CURLE_RECV_ERROR || res == CURLE_SEND_ERROR || res == CURLE_GOT_NOTHING) {
+        return UpdateErr::Timeout;
+    }
+
+    // Genuine HTTP error returned by GitHub (e.g., HTTP 404, 429, 500-504).
+    if ((res == CURLE_HTTP_RETURNED_ERROR || httpCode >= 400) && httpCode > 0 &&
+        (effectiveUrl.empty() || isGenuineGithubHost(effectiveUrl))) {
+        if (outHttpCode) *outHttpCode = (int)httpCode;
+        return UpdateErr::GithubHttp;
+    }
+
+    return UpdateErr::Timeout;
+}
+
+std::string formatTechDetail(CURLcode res, long httpCode, const std::string& effectiveUrl,
+                             const std::string& contextName) {
+    char buf[160];
+    std::string host = extractHostLower(effectiveUrl);
+    if (!effectiveUrl.empty() && !isGenuineGithubHost(effectiveUrl)) {
+        std::snprintf(buf, sizeof(buf), "%s \xE2\x80\xA2 Redirect -> %s (CURL %d)",
+                      contextName.c_str(), host.empty() ? "non-github" : host.c_str(), (int)res);
+    } else if (httpCode >= 400) {
+        std::snprintf(buf, sizeof(buf), "%s \xE2\x80\xA2 HTTP %ld (CURL %d)", contextName.c_str(),
+                      httpCode, (int)res);
+    } else {
+        std::snprintf(buf, sizeof(buf), "%s \xE2\x80\xA2 CURL %d: %s", contextName.c_str(),
+                      (int)res, curl_easy_strerror(res));
+    }
+    return buf;
 }
 
 } // namespace
@@ -283,6 +390,7 @@ UpdateErr classifyCurlError(CURLcode res, long httpCode) {
 
 void Updater::init(const std::string& selfNroPath) {
     selfNroPath_ = updater_util::normalizeSelfNroPath(selfNroPath.c_str());
+    useRomfsCa_.store(fsx::isFile(kCaBundlePath), std::memory_order_relaxed);
     socketOk_ = R_SUCCEEDED(socketInitializeDefault());
     if (socketOk_) {
         curlOk_ = (curl_global_init(CURL_GLOBAL_DEFAULT) == CURLE_OK);
@@ -384,6 +492,7 @@ bool Updater::gameHasUpdate(int gameIdx, std::string* outRemoteVer) const {
 void Updater::snapshot(UpdateProgress& outProg, std::vector<UpdateItem>& outItems) const {
     outProg.phase = static_cast<UpdatePhase>(phase_.load(std::memory_order_relaxed));
     outProg.err = static_cast<UpdateErr>(err_.load(std::memory_order_relaxed));
+    outProg.httpCode = httpCode_.load(std::memory_order_relaxed);
     outProg.busy = busy_.load(std::memory_order_acquire);
     outProg.hasManifest = hasManifest_.load(std::memory_order_acquire);
     outProg.activeItem = activeItem_.load(std::memory_order_relaxed);
@@ -423,6 +532,7 @@ bool Updater::startCheck(const std::string& manifestUrl, const GameRegistry& gam
 
     cancel_.store(false, std::memory_order_relaxed);
     err_.store(static_cast<int>(UpdateErr::None), std::memory_order_relaxed);
+    httpCode_.store(0, std::memory_order_relaxed);
     activeItem_.store(-1, std::memory_order_relaxed);
     fileIndex_.store(0, std::memory_order_relaxed);
     fileCount_.store(0, std::memory_order_relaxed);
@@ -457,6 +567,7 @@ bool Updater::startInstall(int itemIndex) {
 
     cancel_.store(false, std::memory_order_relaxed);
     err_.store(static_cast<int>(UpdateErr::None), std::memory_order_relaxed);
+    httpCode_.store(0, std::memory_order_relaxed);
     activeItem_.store(itemIndex, std::memory_order_relaxed);
     fileIndex_.store(1, std::memory_order_relaxed);
     fileCount_.store((int)target.artifacts.size(), std::memory_order_relaxed);
@@ -478,11 +589,12 @@ bool Updater::startInstall(int itemIndex) {
 }
 
 void Updater::runCheckWorker(std::string manifestUrl, std::vector<LocalGameSnap> localGames) {
-    auto finishError = [&](UpdateErr e, const std::string& det) {
+    auto finishError = [&](UpdateErr e, const std::string& det, int hCode = 0) {
         {
             std::lock_guard<std::mutex> lock(mutex_);
             detail_ = det;
         }
+        httpCode_.store(hCode, std::memory_order_relaxed);
         err_.store(static_cast<int>(e), std::memory_order_relaxed);
         phase_.store(static_cast<int>(e == UpdateErr::Cancelled ? UpdatePhase::Cancelled
                                                                 : UpdatePhase::Error),
@@ -494,14 +606,22 @@ void Updater::runCheckWorker(std::string manifestUrl, std::vector<LocalGameSnap>
         finishError(UpdateErr::PolicyBlocked, "manifest_url");
         return;
     }
+
+    // Pre-flight Wi-Fi check via libnx nifm before opening any HTTP connection.
+    std::string wifiTech;
+    if (!sys::checkWifiOnline(&wifiTech)) {
+        finishError(UpdateErr::WifiOffline, wifiTech);
+        return;
+    }
+
     if (!socketOk_ || !curlOk_) {
-        finishError(UpdateErr::NoNetwork, "socketInitializeDefault");
+        finishError(UpdateErr::WifiOffline, "socketInitializeDefault failed");
         return;
     }
 
     CURL* curl = curl_easy_init();
     if (!curl) {
-        finishError(UpdateErr::NoNetwork, "curl_easy_init");
+        finishError(UpdateErr::WifiOffline, "curl_easy_init failed");
         return;
     }
 
@@ -510,21 +630,48 @@ void Updater::runCheckWorker(std::string manifestUrl, std::vector<LocalGameSnap>
     MemWriteCtx memCtx{&body, kMaxManifestBytes};
     XferCtx xfer{&cancel_, &bytesNow_, &bytesTotal_, &speedBps_};
 
-    configureCurlCommon(curl, manifestUrl, &xfer);
+    bool tryCa = useRomfsCa_.load(std::memory_order_relaxed);
+    configureCurlCommon(curl, manifestUrl, &xfer, tryCa);
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, writeMemCb);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &memCtx);
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, 20L);
 
     CURLcode res = curl_easy_perform(curl);
+    // If an emulator's HLE stub does not implement sslContextImportServerPki (CURLE_SSL_CACERT_BADFILE),
+    // retry once using HorizonOS's built-in SSL trust store while keeping VERIFYPEER=1 and VERIFYHOST=2.
+    if (res == CURLE_SSL_CACERT_BADFILE && tryCa && !cancel_.load(std::memory_order_relaxed)) {
+        useRomfsCa_.store(false, std::memory_order_relaxed);
+        body.clear();
+        configureCurlCommon(curl, manifestUrl, &xfer, false);
+        res = curl_easy_perform(curl);
+    }
+
     long httpCode = 0;
     curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &httpCode);
+    const char* effUrlPtr = nullptr;
+    curl_easy_getinfo(curl, CURLINFO_EFFECTIVE_URL, &effUrlPtr);
+    std::string effectiveUrl = effUrlPtr ? effUrlPtr : "";
+    const char* ctPtr = nullptr;
+    curl_easy_getinfo(curl, CURLINFO_CONTENT_TYPE, &ctPtr);
+    std::string contentType = ctPtr ? ctPtr : "";
     curl_easy_cleanup(curl);
 
     if (res != CURLE_OK) {
-        char buf[96];
-        if (httpCode > 0) snprintf(buf, sizeof(buf), "HTTP %ld", httpCode);
-        else snprintf(buf, sizeof(buf), "%s", curl_easy_strerror(res));
-        finishError(classifyCurlError(res, httpCode), buf);
+        int ghHttp = 0;
+        UpdateErr ue = classifyCurlError(res, httpCode, effectiveUrl, &ghHttp);
+        finishError(ue, formatTechDetail(res, httpCode, effectiveUrl, "manifest.json"), ghHttp);
+        return;
+    }
+
+    if (!effectiveUrl.empty() && !isGenuineGithubHost(effectiveUrl)) {
+        finishError(UpdateErr::IsolirOrSsl,
+                    "manifest.json \xE2\x80\xA2 Captive redirect -> " + extractHostLower(effectiveUrl));
+        return;
+    }
+
+    if (looksLikeHtmlResponse(contentType, body)) {
+        finishError(UpdateErr::IsolirOrSsl,
+                    "manifest.json \xE2\x80\xA2 Received HTML page instead of JSON (Captive Portal / Isolir)");
         return;
     }
 
@@ -533,7 +680,7 @@ void Updater::runCheckWorker(std::string manifestUrl, std::vector<LocalGameSnap>
     if (!root || !json_is_object(root)) {
         if (root) json_decref(root);
         char buf[96];
-        snprintf(buf, sizeof(buf), "JSON line %d", jerr.line);
+        std::snprintf(buf, sizeof(buf), "manifest.json \xE2\x80\xA2 JSON line %d", jerr.line);
         finishError(UpdateErr::BadManifest, buf);
         return;
     }
@@ -657,6 +804,7 @@ void Updater::runCheckWorker(std::string manifestUrl, std::vector<LocalGameSnap>
     }
 
     hasManifest_.store(true, std::memory_order_release);
+    httpCode_.store(0, std::memory_order_relaxed);
     err_.store(static_cast<int>(UpdateErr::None), std::memory_order_relaxed);
     phase_.store(static_cast<int>(UpdatePhase::Ready), std::memory_order_relaxed);
     busy_.store(false, std::memory_order_release);
@@ -669,12 +817,13 @@ void Updater::runInstallWorker(UpdateItem item) {
         allTemps.push_back({a.dest + ".tmp", a.dest, a.sha256});
     }
 
-    auto finishError = [&](UpdateErr e, const std::string& det) {
+    auto finishError = [&](UpdateErr e, const std::string& det, int hCode = 0) {
         sha256::cleanupTemps(allTemps);
         {
             std::lock_guard<std::mutex> lock(mutex_);
             detail_ = det;
         }
+        httpCode_.store(hCode, std::memory_order_relaxed);
         err_.store(static_cast<int>(e), std::memory_order_relaxed);
         phase_.store(static_cast<int>(e == UpdateErr::Cancelled ? UpdatePhase::Cancelled
                                                                 : UpdatePhase::Error),
@@ -682,8 +831,15 @@ void Updater::runInstallWorker(UpdateItem item) {
         busy_.store(false, std::memory_order_release);
     };
 
+    // Pre-flight Wi-Fi check via libnx nifm before downloading release binaries.
+    std::string wifiTech;
+    if (!sys::checkWifiOnline(&wifiTech)) {
+        finishError(UpdateErr::WifiOffline, wifiTech);
+        return;
+    }
+
     if (!socketOk_ || !curlOk_) {
-        finishError(UpdateErr::NoNetwork, "socketInitializeDefault");
+        finishError(UpdateErr::WifiOffline, "socketInitializeDefault failed");
         return;
     }
 
@@ -730,7 +886,6 @@ void Updater::runInstallWorker(UpdateItem item) {
 
         remove(tmpPath.c_str());
 
-        // Keep 64 KiB stdio buffer alive strictly longer than FILE* f.
         std::vector<char> ioBuf(64 * 1024);
         FILE* f = fopen(tmpPath.c_str(), "wb");
         if (!f) {
@@ -742,19 +897,35 @@ void Updater::runInstallWorker(UpdateItem item) {
         CURL* curl = curl_easy_init();
         if (!curl) {
             fclose(f);
-            finishError(UpdateErr::NoNetwork, "curl_easy_init");
+            finishError(UpdateErr::WifiOffline, "curl_easy_init failed");
             return;
         }
 
-        FileWriteCtx fctx{f, false};
+        FileWriteCtx fctx{f, false, {}};
         XferCtx xfer{&cancel_, &bytesNow_, &bytesTotal_, &speedBps_};
-        configureCurlCommon(curl, art.url, &xfer);
+        bool tryCa = useRomfsCa_.load(std::memory_order_relaxed);
+        configureCurlCommon(curl, art.url, &xfer, tryCa);
         curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, writeFileCb);
         curl_easy_setopt(curl, CURLOPT_WRITEDATA, &fctx);
 
         CURLcode res = curl_easy_perform(curl);
+        if (res == CURLE_SSL_CACERT_BADFILE && tryCa && !cancel_.load(std::memory_order_relaxed)) {
+            useRomfsCa_.store(false, std::memory_order_relaxed);
+            std::fseek(f, 0, SEEK_SET);
+            fctx.ioError = false;
+            fctx.headSample.clear();
+            configureCurlCommon(curl, art.url, &xfer, false);
+            res = curl_easy_perform(curl);
+        }
+
         long httpCode = 0;
         curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &httpCode);
+        const char* effUrlPtr = nullptr;
+        curl_easy_getinfo(curl, CURLINFO_EFFECTIVE_URL, &effUrlPtr);
+        std::string effectiveUrl = effUrlPtr ? effUrlPtr : "";
+        const char* ctPtr = nullptr;
+        curl_easy_getinfo(curl, CURLINFO_CONTENT_TYPE, &ctPtr);
+        std::string contentType = ctPtr ? ctPtr : "";
         curl_easy_cleanup(curl);
 
         bool flushOk = (fflush(f) == 0);
@@ -762,20 +933,30 @@ void Updater::runInstallWorker(UpdateItem item) {
 
         if (res != CURLE_OK) {
             remove(tmpPath.c_str());
-            if (art.optional && httpCode == 404 &&
+            if (art.optional && httpCode == 404 && isGenuineGithubHost(effectiveUrl) &&
                 !cancel_.load(std::memory_order_relaxed)) {
                 if (!item.symbolsPath.empty() && art.dest == item.symbolsPath) {
                     optionalSymbolsSkipped404 = true;
                 }
                 continue;
             }
-            char buf[96];
-            if (httpCode > 0) {
-                snprintf(buf, sizeof(buf), "%s (HTTP %ld)", art.name.c_str(), httpCode);
-            } else {
-                snprintf(buf, sizeof(buf), "%s (%s)", art.name.c_str(), curl_easy_strerror(res));
-            }
-            finishError(classifyCurlError(res, httpCode), buf);
+            int ghHttp = 0;
+            UpdateErr ue = classifyCurlError(res, httpCode, effectiveUrl, &ghHttp);
+            finishError(ue, formatTechDetail(res, httpCode, effectiveUrl, art.name), ghHttp);
+            return;
+        }
+
+        if (!effectiveUrl.empty() && !isGenuineGithubHost(effectiveUrl)) {
+            remove(tmpPath.c_str());
+            finishError(UpdateErr::IsolirOrSsl,
+                        art.name + " \xE2\x80\xA2 Captive redirect -> " + extractHostLower(effectiveUrl));
+            return;
+        }
+
+        if (looksLikeHtmlResponse(contentType, fctx.headSample)) {
+            remove(tmpPath.c_str());
+            finishError(UpdateErr::IsolirOrSsl,
+                        art.name + " \xE2\x80\xA2 Received HTML page instead of binary (Captive Portal / Isolir)");
             return;
         }
 
@@ -788,7 +969,7 @@ void Updater::runInstallWorker(UpdateItem item) {
     }
 
     if (commitItems.empty()) {
-        finishError(UpdateErr::HttpError, item.title);
+        finishError(UpdateErr::GithubHttp, item.title + " \xE2\x80\xA2 HTTP 404", 404);
         return;
     }
 
@@ -845,6 +1026,7 @@ void Updater::runInstallWorker(UpdateItem item) {
     }
 
     needsRevalidate_.store(true, std::memory_order_release);
+    httpCode_.store(0, std::memory_order_relaxed);
     err_.store(static_cast<int>(UpdateErr::None), std::memory_order_relaxed);
     phase_.store(static_cast<int>(UpdatePhase::Completed), std::memory_order_relaxed);
     busy_.store(false, std::memory_order_release);

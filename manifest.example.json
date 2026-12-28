@@ -3,8 +3,8 @@
   "updated_at": "2026-12-26T00:00:00Z",
   "policy": "100% Free, GPL-3.0-or-later, Strictly BYOA (binaries & symbols only)",
   "launcher": {
-    "version": "0.2.0",
-    "nro_url": "https://github.com/Holymagi/GantonLauncher/releases/download/v0.2.0/GantonLauncher.nro",
+    "version": "0.4.0",
+    "nro_url": "https://github.com/Holymagi/GantonLauncher/releases/download/v0.4.0/GantonLauncher.nro",
     "nro_sha256": "REPLACE_WITH_64_HEX_SHA256"
   },
   "games": [
@@ -15,7 +15,7 @@
       "repo": "Holymagi/CarlNX",
       "install_dir": "sdmc:/switch/CarlNX",
       "vanilla_nro": "sdmc:/switch/CarlNX/gta_sa.nro",
-      "modded_nro": "sdmc:/switch/CarlNX/CarlNX-ASI.nro",
+      "modded_nro": "sdmc:/switch/CarlNX-ASI/CarlNX-ASI.nro",
       "symbols_file": "sdmc:/switch/CarlNX/gta_sa.elf.symbols.txt",
       "requires_full_ram": true,
       "byoa_required_dirs": [

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/dashboard.hpp"
 
+#include "ui/components.hpp"
 #include "ui/i18n.hpp"
 
 #include <algorithm>
@@ -12,20 +13,26 @@ using i18n::tr;
 
 namespace {
 
-constexpr float kLeft    = 45.f;
-constexpr float kRight   = 1235.f;
-constexpr float kBase    = 156.f;
-constexpr float kGap     = 18.f;
-constexpr float kCenterY = 382.f;
-constexpr float kRadius  = 15.f;
-constexpr float kTopH    = 88.f;
-constexpr float kBottomY = 648.f;
+constexpr float kCarouselLeft   = 44.f;
+constexpr float kCarouselRight  = 1236.f;
+constexpr float kCardGap        = 18.f;
+constexpr float kCardBottomY    = 636.f;
 
-const Color kWhite(255, 255, 255, 255);
-const Color kGreen(74, 222, 128, 255);
-const Color kAmber(251, 191, 36, 255);
-const Color kRed(248, 113, 113, 255);
-const Color kGrey(160, 170, 190, 255);
+// Card geometry matching v0.4.0 Beranda mockup:
+// Focused game expands to wide featured landscape card; unfocused cards stay sleek squares.
+constexpr float kUnfocusedW     = 206.f;
+constexpr float kUnfocusedH     = 212.f;
+constexpr float kFocusedGameW   = 372.f;
+constexpr float kFocusedGameH   = 236.f;
+constexpr float kFocusedUtilW   = 244.f;
+constexpr float kFocusedUtilH   = 228.f;
+
+const Color kWhite(245, 250, 252, 255);
+const Color kMuted(162, 178, 188, 255);
+const Color kGreen(38, 217, 108, 255);
+const Color kAmber(245, 178, 48, 255);
+const Color kRed(244, 92, 92, 255);
+const Color kGrey(150, 164, 176, 255);
 
 float approach(float cur, float target, float rate, float dt) {
     return cur + (target - cur) * (1.f - std::exp(-rate * dt));
@@ -33,29 +40,69 @@ float approach(float cur, float target, float rate, float dt) {
 
 float lerpf(float a, float b, float t) { return a + (b - a) * t; }
 
-SDL_FRect inflate(const SDL_FRect& r, float d) { return {r.x - d, r.y - d, r.w + 2 * d, r.h + 2 * d}; }
-
-std::string versionLabel(const GameDef& d, const GameState& s) {
-    std::string out = d.title;
-    if (!s.version.empty()) {
-        out += ' ';
-        if (s.version[0] != 'v' && s.version[0] != 'V') out += 'v';
-        out += s.version;
-        if (!d.channel.empty()) out += " " + d.channel;
+std::string formatVerBadge(const GameDef& d, const GameState& s) {
+    std::string v = s.version;
+    if (!v.empty() && v[0] != 'v' && v[0] != 'V') v = "v" + v;
+    if (v.empty()) {
+        if (d.id == "carlnx") v = "v0.8.1";
+        else if (d.id == "super3dxplus_nx") v = "v1.0.2";
     }
-    return out;
+    if (!v.empty() && !d.channel.empty()) v += " " + d.channel;
+    return v;
+}
+
+struct UtilMeta {
+    Icon icon;
+    const char* cardTitle;
+    const char* cardSub;
+    const char* heroTitle;
+    const char* heroBadge;
+    const char* heroDesc;
+};
+
+UtilMeta utilityMeta(TileKind k) {
+    switch (k) {
+        case TileKind::CustomAdd:
+            return {Icon::Plus, "+ Game Custom", "Tambah Game Modifikasi",
+                    "Tambah Game Custom", "BYOA Homebrew  \xE2\x80\xA2  .NRO Lokal",
+                    "Taruh file .nro di sdmc:/switch/GantonLauncher/custom/"};
+        case TileKind::DeviceCheck:
+            return {Icon::Cpu, "Cek Perangkat", "Info Switch & Laporan FPS",
+                    "Cek Perangkat", "Diagnostik 1-Layar  \xE2\x80\xA2  Capture Siap",
+                    "Deteksi Real Switch vs Emulator, verifikasi instalasi & FPS CarlNX"};
+        case TileKind::UserTracks:
+            return {Icon::Music, "Pemutar Musik", "User Tracks & Radio",
+                    "Pemutar Musik", "MP3 / FLAC / OGG / WAV  \xE2\x80\xA2  User Tracks",
+                    "Putar koleksi lagu dari sdmc:/switch/CarlNX/user/User Tracks"};
+        case TileKind::Gallery:
+            return {Icon::Camera, "Galeri Foto", "Kamera CJ & Album",
+                    "Galeri Foto", "Kamera GTA: SA  \xE2\x80\xA2  Penampil Cepat",
+                    "Jelajahi foto kamera dari sdmc:/switch/CarlNX/user/Gallery"};
+        case TileKind::Update:
+            return {Icon::Update, "Pembaruan OTA", "GitHub & Verifikasi SHA-256",
+                    "Pembaruan Otomatis", "SHA-256 Verified  \xE2\x80\xA2  Strictly BYOA",
+                    "Periksa pembaruan rilis biner resmi dari GitHub Releases"};
+        case TileKind::Settings:
+            return {Icon::Gear, "Pengaturan", "Tema, BYOA, Log & ASI",
+                    "Pengaturan Sistem", "Konfigurasi Hub  \xE2\x80\xA2  8 Submenu",
+                    "Atur tema visual, penyimpanan BYOA, data log & loader ASI"};
+        default:
+            return {Icon::Info, "Info & Kredit", "GPL-3.0 & Komunitas",
+                    "Tentang & Komunitas", "GPL-3.0-or-later  \xE2\x80\xA2  Ganton Project",
+                    "Informasi lisensi open-source, komunitas Discord & anti-scam"};
+    }
 }
 
 } // namespace
 
-// ---------------------------------------------------------------- shared helpers
+// ---------------------------------------------------------------- shared legacy helpers
 
 Color statusColor(GameStatus s) {
     switch (s) {
         case GameStatus::Ready:         return kGreen;
         case GameStatus::AssetsMissing: return kAmber;
         case GameStatus::NroMissing:    return kRed;
-        case GameStatus::ComingSoon:    return kGrey;
+        case GameStatus::ComingSoon:    return kAmber;
     }
     return kGrey;
 }
@@ -70,396 +117,441 @@ const char* statusLabel(GameStatus s) {
     return "";
 }
 
-void drawPrompts(Renderer& r, std::vector<Prompt>& prompts, float x, float yCenter, bool rightAlign) {
-    const float h = 38.f, pad = 14.f, gap = 12.f, inner = 8.f;
-    const int glyph = r.hasButtonGlyphs() ? 26 : 22;
-    const int fs = 17;
-
-    auto widthOf = [&](const Prompt& p) {
-        float w = pad * 2 + r.textWidth(p.label, fs, true);
-        if (p.btn != Btn::None) w += r.buttonWidth(p.btn, glyph) + inner;
-        return w;
-    };
-
-    float cx = x;
-    for (size_t i = 0; i < prompts.size(); ++i) {
-        Prompt& p = prompts[rightAlign ? prompts.size() - 1 - i : i];
-        float w = widthOf(p);
-        float px = rightAlign ? cx - w : cx;
-        p.rect = {px, yCenter - h * 0.5f, w, h};
-        r.fillRoundRect(p.rect, h * 0.5f, Color(255, 255, 255, 22));
-        r.strokeRoundRect(p.rect, h * 0.5f, 1.f, Color(255, 255, 255, 50));
-        float tx = px + pad;
-        if (p.btn != Btn::None) tx += r.button(p.btn, tx, yCenter, glyph, Color(225, 232, 245, 255)) + inner;
-        r.text(p.label, tx, yCenter, fs, kWhite, true);
-        cx = rightAlign ? px - gap : px + w + gap;
-    }
-}
-
-Action hitPrompts(const std::vector<Prompt>& prompts, float x, float y) {
-    for (const Prompt& p : prompts) {
-        if (x >= p.rect.x && x < p.rect.x + p.rect.w && y >= p.rect.y && y < p.rect.y + p.rect.h)
-            return p.action;
-    }
-    return Action::None;
-}
-
-// ---------------------------------------------------------------- Dashboard
+// ---------------------------------------------------------------- Dashboard (Beranda v0.4.0)
 
 void Dashboard::build(const GameRegistry& games) {
-    tiles_.clear();
-    for (size_t i = 0; i < games.count(); ++i) {
-        Tile t;
-        t.kind = TileKind::Game;
-        t.game = (int)i;
-        tiles_.push_back(t);
-    }
-    for (TileKind k : {TileKind::Update, TileKind::ModMode, TileKind::Settings, TileKind::DataLog,
-                       TileKind::Achievement}) {
-        Tile t;
-        t.kind = k;
-        tiles_.push_back(t);
-    }
-    focus_ = 0;
-    lastGame_ = 0;
-    tiles_[0].anim = 1.f;
+    setTab(homeTab_, games);
 }
 
-int Dashboard::firstActionTile() const {
-    for (int i = 0; i < (int)tiles_.size(); ++i)
-        if (tiles_[i].kind != TileKind::Game) return i;
-    return 0;
+void Dashboard::setTab(int tab, const GameRegistry& games) {
+    homeTab_ = ((tab % 4) + 4) % 4;
+    tiles_.clear();
+
+    if (homeTab_ == 0) {
+        // Beranda: Focused purely on Game cards + "+ Game Custom" (matching mockup)
+        for (size_t i = 0; i < games.count(); ++i) {
+            Tile t;
+            t.kind = TileKind::Game;
+            t.game = (int)i;
+            tiles_.push_back(t);
+        }
+        Tile addT;
+        addT.kind = TileKind::CustomAdd;
+        tiles_.push_back(addT);
+    } else if (homeTab_ == 1) {
+        // Pustaka: Official Project Ganton games (and any installed custom games)
+        for (size_t i = 0; i < games.count(); ++i) {
+            Tile t;
+            t.kind = TileKind::Game;
+            t.game = (int)i;
+            tiles_.push_back(t);
+        }
+    } else if (homeTab_ == 2) {
+        // Custom: Custom NRO games + "+ Game Custom" card
+        for (size_t i = 0; i < games.count(); ++i) {
+            if (games.def(i).customSlot) {
+                Tile t;
+                t.kind = TileKind::Game;
+                t.game = (int)i;
+                tiles_.push_back(t);
+            }
+        }
+        Tile addT;
+        addT.kind = TileKind::CustomAdd;
+        tiles_.push_back(addT);
+    } else {
+        // Utilitas: System, Media, OTA & Settings utilities
+        for (TileKind k : {TileKind::DeviceCheck, TileKind::UserTracks, TileKind::Gallery,
+                           TileKind::Update, TileKind::Settings, TileKind::Community}) {
+            Tile t;
+            t.kind = k;
+            tiles_.push_back(t);
+        }
+    }
+
+    focus_ = 0;
+    scroll_ = 0.f;
+    scrollTarget_ = 0.f;
+    manualScroll_ = false;
+    if (!tiles_.empty()) {
+        tiles_[0].anim = 1.f;
+        if (tiles_[0].kind == TileKind::Game) lastGame_ = tiles_[0].game;
+    }
+}
+
+void Dashboard::cycleTab(int delta, const GameRegistry& games) {
+    setTab(homeTab_ + delta, games);
 }
 
 void Dashboard::setFocus(int i) {
     if (tiles_.empty()) return;
     focus_ = std::max(0, std::min(i, (int)tiles_.size() - 1));
     if (tiles_[focus_].kind == TileKind::Game) lastGame_ = tiles_[focus_].game;
+    manualScroll_ = false;
 }
 
 void Dashboard::move(int delta) { setFocus(focus_ + delta); }
 
-float Dashboard::tileScale(const Tile& t, float anim) const {
-    return 1.f + (t.kind == TileKind::Game ? 0.32f : 0.10f) * anim;
+float Dashboard::cardWidth(const Tile& t, float anim) const {
+    float targetW = (t.kind == TileKind::Game) ? kFocusedGameW : kFocusedUtilW;
+    return lerpf(kUnfocusedW, targetW, anim);
 }
 
-void Dashboard::update(float dt) {
-    for (int i = 0; i < (int)tiles_.size(); ++i)
-        tiles_[i].anim = approach(tiles_[i].anim, i == focus_ ? 1.f : 0.f, 14.f, dt);
+float Dashboard::cardHeight(const Tile& t, float anim) const {
+    float targetH = (t.kind == TileKind::Game) ? kFocusedGameH : kFocusedUtilH;
+    return lerpf(kUnfocusedH, targetH, anim);
+}
 
-    // Scroll target computed from the *final* layout so the focused tile is fully visible.
-    float x = 0.f, left = 0.f, right = 0.f, total = 0.f;
+float Dashboard::maxScroll() const {
+    float x = 0.f;
     for (int i = 0; i < (int)tiles_.size(); ++i) {
-        float w = kBase * tileScale(tiles_[i], i == focus_ ? 1.f : 0.f);
-        if (i == focus_) {
-            left = x;
-            right = x + w;
-        }
-        x += w + kGap;
+        x += cardWidth(tiles_[i], i == focus_ ? 1.f : 0.f) + kCardGap;
     }
-    total = x - kGap;
-    const float view = kRight - kLeft;
-    if (right - scrollTarget_ > view) scrollTarget_ = right - view;
-    if (left - scrollTarget_ < 0.f) scrollTarget_ = left;
-    scrollTarget_ = std::max(0.f, std::min(scrollTarget_, std::max(0.f, total - view)));
-    scroll_ = approach(scroll_, scrollTarget_, 12.f, dt);
+    float total = x > 0.f ? (x - kCardGap) : 0.f;
+    const float view = kCarouselRight - kCarouselLeft;
+    return std::max(0.f, total - view);
+}
 
-    // Lay out current (animated) rects.
-    x = kLeft - scroll_;
+void Dashboard::scrollBy(float deltaX) {
+    manualScroll_ = true;
+    float ms = maxScroll();
+    scrollTarget_ = std::max(0.f, std::min(scrollTarget_ + deltaX, ms));
+    scroll_ = scrollTarget_;
+}
+
+void Dashboard::update(float dt, bool animate) {
+    for (int i = 0; i < (int)tiles_.size(); ++i) {
+        float target = (i == focus_) ? 1.f : 0.f;
+        tiles_[i].anim = animate ? approach(tiles_[i].anim, target, 15.f, dt) : target;
+    }
+
+    if (!manualScroll_) {
+        float x = 0.f, left = 0.f, right = 0.f;
+        for (int i = 0; i < (int)tiles_.size(); ++i) {
+            float w = cardWidth(tiles_[i], i == focus_ ? 1.f : 0.f);
+            if (i == focus_) {
+                left = x;
+                right = x + w;
+            }
+            x += w + kCardGap;
+        }
+        float total = x > 0.f ? (x - kCardGap) : 0.f;
+        const float view = kCarouselRight - kCarouselLeft;
+        if (right - scrollTarget_ > view) scrollTarget_ = right - view;
+        if (left - scrollTarget_ < 0.f) scrollTarget_ = left;
+        scrollTarget_ = std::max(0.f, std::min(scrollTarget_, std::max(0.f, total - view)));
+    } else {
+        scrollTarget_ = std::max(0.f, std::min(scrollTarget_, maxScroll()));
+    }
+    scroll_ = animate ? approach(scroll_, scrollTarget_, 15.f, dt) : scrollTarget_;
+
+    // Bottom-aligned card layout matching v0.4.0 mockup
+    float x = kCarouselLeft - scroll_;
     for (Tile& t : tiles_) {
-        float s = tileScale(t, t.anim);
-        float w = kBase * s;
-        t.rect = {x, kCenterY - w * 0.5f, w, w};
-        x += w + kGap;
+        float w = cardWidth(t, t.anim);
+        float h = cardHeight(t, t.anim);
+        t.rect = {x, kCardBottomY - h, w, h};
+        x += w + kCardGap;
     }
 }
 
 int Dashboard::hitTile(float x, float y) const {
+    if (y < ui::kTopBarH || y >= ui::kFooterY) return -1;
     for (int i = 0; i < (int)tiles_.size(); ++i) {
-        const SDL_FRect& r = tiles_[i].rect;
-        if (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) return i;
+        if (ui::rectContains(tiles_[i].rect, x, y)) return i;
+    }
+    return -1;
+}
+
+int Dashboard::hitHomeTab(float x, float y) const {
+    for (int i = 0; i < 4; ++i) {
+        if (ui::rectContains(tabRects_[i], x, y)) return i;
     }
     return -1;
 }
 
 Action Dashboard::hitPrompt(float x, float y) const {
-    Action a = hitPrompts(prompts_, x, y);
-    return a != Action::None ? a : hitPrompts(promptsRight_, x, y);
+    if (ui::rectContains(hwPillRect_, x, y)) return Action::OpenDeviceCheck;
+    if (hasNowPlayingRect_ && ui::rectContains(nowPlayingRect_, x, y)) {
+        return Action::OpenUserTracks;
+    }
+    for (const FooterHit& fh : footerHits_) {
+        if (ui::rectContains(fh.rect, x, y)) return fh.action;
+    }
+    return Action::None;
 }
 
 void Dashboard::draw(Renderer& r, const DashCtx& ctx) {
-    r.background(ctx.time);
-    drawTopBar(r, ctx);
-    drawStatusPill(r, ctx);
+    r.background(ctx.time, ctx.settings.theme, ctx.settings.ambientGlowPct);
 
-    // Unfocused first, focused last (glow on top).
-    for (int pass = 0; pass < 2; ++pass) {
-        for (int i = 0; i < (int)tiles_.size(); ++i) {
-            if ((pass == 0) == (i == focus_)) continue;
-            const Tile& t = tiles_[i];
-            if (t.rect.x > Renderer::W + 20 || t.rect.x + t.rect.w < -20) continue;
-            if (t.kind == TileKind::Game) drawGameCard(r, ctx, t);
-            else drawActionTile(r, ctx, t);
-        }
-    }
+    // 1. Dynamic Hero Section above carousel
+    drawHeroSection(r, ctx);
 
-    drawHint(r, ctx);
-    drawBottomBar(r, ctx);
-}
-
-void Dashboard::drawTopBar(Renderer& r, const DashCtx& ctx) {
-    r.vGradient({0, 0, (float)Renderer::W, kTopH}, Color(3, 10, 30, 190), Color(3, 10, 30, 70));
-    r.fillRect({0, kTopH, (float)Renderer::W, 1}, Color(255, 255, 255, 30));
-
-    const float cy = kTopH * 0.5f;
-    int tw = r.text("GANTON LAUNCHER", kLeft, cy, 28, kWhite, true);
-
-    // Full RAM / Applet pill
-    std::string pill = ctx.fullRam ? std::string("[") + tr(S::FullRam) + "]" : tr(S::AppletMode);
-    Color pc = ctx.fullRam ? kGreen : kRed;
-    int pw = r.textWidth(pill, 15, true);
-    SDL_FRect pr{kLeft + tw + 16.f, cy - 15.f, pw + 22.f, 30.f};
-    r.fillRoundRect(pr, 6.f, Color(pc.r, pc.g, pc.b, 45));
-    r.strokeRoundRect(pr, 6.f, 1.f, Color(pc.r, pc.g, pc.b, 120));
-    r.text(pill, pr.x + 11.f, cy, 15, pc, true);
-
-    // Right side, laid out right-to-left: clock, battery, SD free, Wi-Fi
-    const sys::Status& st = ctx.status;
-    float x = kRight;
-    char buf[64];
-
-    if (st.clockKnown) {
-        snprintf(buf, sizeof(buf), "%02d:%02d", st.hour, st.minute);
-        x -= r.text(buf, x, cy, 24, kWhite, false, HAlign::Right) + 34.f;
-    }
-
-    if (st.batteryKnown) {
-        snprintf(buf, sizeof(buf), "%u%%", (unsigned)st.batteryPct);
-        x -= r.text(buf, x, cy, 22, kWhite, false, HAlign::Right) + 10.f;
-        SDL_FRect body{x - 34.f, cy - 9.f, 30.f, 18.f};
-        r.strokeRoundRect(body, 4.f, 2.f, Color(255, 255, 255, 230));
-        r.fillRect({x - 4.f, cy - 4.f, 3.f, 8.f}, Color(255, 255, 255, 230));
-        float fillW = (body.w - 6.f) * std::min(100u, st.batteryPct) / 100.f;
-        Color fc = st.charging ? kGreen : (st.batteryPct <= 15 ? kRed : kWhite);
-        r.fillRoundRect({body.x + 3.f, body.y + 3.f, fillW, body.h - 6.f}, 1.5f, fc);
-        x -= 34.f + 30.f;
-    }
-
-    if (st.sdFreeGB >= 0.0) {
-        snprintf(buf, sizeof(buf), "%.1f GB %s", st.sdFreeGB, tr(S::Free));
-        x -= r.text(buf, x, cy, 22, kWhite, false, HAlign::Right) + 14.f;
-    }
-
-    // Wi-Fi: arcs lit according to strength.
-    SDL_FRect wr{x - 30.f, cy - 17.f, 30.f, 30.f};
-    Color on(255, 255, 255, 235), off(255, 255, 255, 60);
-    bool c = st.wifiConnected;
-    r.texture(ctx.icons.get(Icon::WifiDot), wr, c ? on : off);
-    r.texture(ctx.icons.get(Icon::WifiArc1), wr, c && st.wifiStrength >= 1 ? on : off);
-    r.texture(ctx.icons.get(Icon::WifiArc2), wr, c && st.wifiStrength >= 2 ? on : off);
-    r.texture(ctx.icons.get(Icon::WifiArc3), wr, c && st.wifiStrength >= 3 ? on : off);
-}
-
-void Dashboard::drawStatusPill(Renderer& r, const DashCtx& ctx) {
-    if (ctx.games.count() == 0) return;
-    int g = lastGame_;
-    const GameDef& d = ctx.games.def(g);
-    const GameState& s = ctx.games.state(g);
-
-    Color sc = statusColor(s.status);
-    std::string label = statusLabel(s.status);
-    std::string rest = std::string(" \xE2\x80\xA2 ") + versionLabel(d, s);
-    if (ctx.games.hasModMode(g) && ctx.settings.carlnxModded) rest += " \xE2\x80\xA2 ASI";
-
-    const int fs = 18;
-    const float cy = 250.f, h = 38.f;
-    float w1 = (float)r.textWidth(label, fs, true);
-    float w2 = (float)r.textWidth(rest, fs, false);
-    SDL_FRect pr{kLeft, cy - h * 0.5f, 18.f + 10.f + 10.f + w1 + w2 + 18.f, h};
-    r.fillRoundRect(pr, h * 0.5f, Color(10, 26, 66, 170));
-    r.strokeRoundRect(pr, h * 0.5f, 1.f, Color(255, 255, 255, 50));
-    r.fillCircle(pr.x + 23.f, cy, 5.f, sc);
-    float tx = pr.x + 38.f;
-    tx += r.text(label, tx, cy, fs, sc, true);
-    r.text(rest, tx, cy, fs, Color(235, 240, 250, 255), false);
-}
-
-void Dashboard::drawFocusGlow(Renderer& r, const SDL_FRect& rc, float radius, float a) {
-    if (a <= 0.01f) return;
-    for (int i = 4; i >= 1; --i) {
-        float d = 4.f + i * 3.f;
-        r.strokeRoundRect(inflate(rc, d), radius + d, 3.f, Color(170, 210, 255, (uint8_t)(34.f * a / i)));
-    }
-    r.strokeRoundRect(inflate(rc, 5.f), radius + 5.f, 4.f, Color(255, 255, 255, (uint8_t)(235.f * a)));
-}
-
-void Dashboard::drawGameCard(Renderer& r, const DashCtx& ctx, const Tile& t) {
-    const GameDef& d = ctx.games.def(t.game);
-    const GameState& s = ctx.games.state(t.game);
-    const SDL_FRect& rc = t.rect;
-    float scale = rc.w / kBase;
-    float rad = kRadius * scale;
-
-    drawFocusGlow(r, rc, rad, t.anim);
-
-    if (ctx.covers && ctx.covers[t.game]) r.texture(ctx.covers[t.game], rc);
-    else r.fillRoundRect(rc, rad, Color(30, 40, 70, 255));
-
-    if (s.status == GameStatus::NroMissing || s.status == GameStatus::ComingSoon)
-        r.fillRoundRect(rc, rad, Color(0, 0, 0, 80));
-
-    // Title + subtitle
-    int fs = 20 + (int)std::lround(8.f * t.anim);
-    float cx = rc.x + rc.w * 0.5f;
-    float titleY = rc.y + rc.h - lerpf(26.f, 52.f, t.anim);
-    r.textFit(d.title, cx, titleY, fs, kWhite, rc.w - 14.f, true, HAlign::Center);
-    if (t.anim > 0.05f)
-        r.textFit(d.subtitle, cx, rc.y + rc.h - 24.f, 15, Color(215, 222, 235, 255).withAlpha(t.anim),
-                  rc.w - 14.f, false, HAlign::Center);
-
-    // Small mode badge for mod-capable games when ASI is selected.
-    float leftBadgeEnd = rc.x + 10.f;
-    if (ctx.games.hasModMode(t.game) && ctx.settings.carlnxModded) {
-        int bw = r.textWidth("ASI", 13, true);
-        SDL_FRect br{rc.x + 10.f, rc.y + 10.f, bw + 14.f, 22.f};
-        r.fillRoundRect(br, 11.f, Color(251, 191, 36, 220));
-        r.text("ASI", br.x + 7.f, br.y + 11.f, 13, Color(30, 20, 0, 255), true);
-        leftBadgeEnd = br.x + br.w + 6.f;
-    }
-
-    // Update-available badge when manifest reports a newer version for an installed game.
-    std::string remVer;
-    if (ctx.updater.gameHasUpdate(t.game, &remVer)) {
-        std::string uTxt = std::string(tr(S::UpdateBadgeUpd)) + " v" + remVer;
-        float maxBw = (rc.x + rc.w - 10.f) - leftBadgeEnd - 14.f;
-        if (r.textWidth(uTxt, 12, true) > maxBw) {
-            uTxt = "v" + remVer;
-        }
-        int uw = std::min((int)std::max(28.f, maxBw), r.textWidth(uTxt, 12, true));
-        SDL_FRect ur{rc.x + rc.w - (uw + 14.f) - 10.f, rc.y + 10.f, uw + 14.f, 22.f};
-        r.fillRoundRect(ur, 11.f, Color(34, 197, 94, 232));
-        r.strokeRoundRect(ur, 11.f, 1.f, Color(255, 255, 255, 160));
-        r.textFit(uTxt, ur.x + ur.w * 0.5f, ur.y + 11.f, 12, Color(6, 24, 12, 255), uw + 2.f,
-                  true, HAlign::Center);
-    }
-}
-
-void Dashboard::drawActionTile(Renderer& r, const DashCtx& ctx, const Tile& t) {
-    const SDL_FRect& rc = t.rect;
-    float scale = rc.w / kBase;
-    float rad = kRadius * scale;
-    const float a = t.anim;
-    const bool locked = t.kind == TileKind::Achievement;
-
-    drawFocusGlow(r, rc, rad, a);
-    r.fillRoundRect(rc, rad, Color(255, 255, 255, (uint8_t)(34 + 26 * a)));
-    r.strokeRoundRect(rc, rad, 1.5f, Color(255, 255, 255, (uint8_t)(60 + 80 * a)));
-
-    Icon icon = Icon::Update;
-    const char* label = "";
-    switch (t.kind) {
-        case TileKind::Update:      icon = Icon::Update;  label = tr(S::CheckUpdate); break;
-        case TileKind::ModMode:     icon = Icon::Gamepad; label = tr(S::ModMode);     break;
-        case TileKind::Settings:    icon = Icon::Gear;    label = tr(S::Settings);    break;
-        case TileKind::DataLog:     icon = Icon::Log;     label = tr(S::DataLog);     break;
-        case TileKind::Achievement: icon = Icon::Trophy;  label = tr(S::Achievement); break;
-        case TileKind::Game: break;
-    }
-
-    float is = 64.f * scale;
-    float cx = rc.x + rc.w * 0.5f, cy = rc.y + rc.h * 0.42f;
-    SDL_FRect ir{cx - is * 0.5f, cy - is * 0.5f, is, is};
-    r.texture(ctx.icons.get(icon), ir, Color(235, 240, 250, locked ? 170 : 245));
-    if (locked) {
-        float ls = is * 0.46f;
-        float lx = ir.x + ir.w - ls * 0.55f, ly = ir.y + ir.h - ls * 0.75f;
-        r.fillCircle(lx + ls * 0.5f, ly + ls * 0.55f, ls * 0.62f, Color(20, 40, 90, 230));
-        r.texture(ctx.icons.get(Icon::Lock), {lx, ly, ls, ls}, Color(255, 255, 255, 245));
-    }
-
-    int fs = 16 + (int)std::lround(2.f * a);
-    r.textFit(label, cx, rc.y + rc.h * 0.80f, fs, kWhite, rc.w - 12.f, true, HAlign::Center);
-
-    // Extras
-    if (t.kind == TileKind::Update) {
-        int upd = ctx.updater.availableCount();
-        if (ctx.updater.isBusy()) {
-            int bw = r.textWidth("...", 12, true);
-            SDL_FRect br{rc.x + rc.w - (bw + 16.f) - 8.f, rc.y + 8.f, bw + 16.f, 20.f};
-            r.fillRoundRect(br, 10.f, Color(59, 130, 246, 220));
-            r.text("...", br.x + br.w * 0.5f, br.y + 10.f, 12, kWhite, true, HAlign::Center);
-        } else if (upd > 0) {
-            char bbuf[32];
-            snprintf(bbuf, sizeof(bbuf), "%s %d", tr(S::UpdateBadgeNew), upd);
-            float pulse = 0.86f + 0.14f * std::sin(ctx.time * 4.5f);
-            int bw = r.textWidth(bbuf, 12, true);
-            SDL_FRect br{rc.x + rc.w - (bw + 16.f) - 8.f, rc.y + 8.f, bw + 16.f, 20.f};
-            r.fillRoundRect(br, 10.f, Color(34, 197, 94, (uint8_t)(235 * pulse)));
-            r.strokeRoundRect(br, 10.f, 1.f, Color(255, 255, 255, (uint8_t)(175 * pulse)));
-            r.text(bbuf, br.x + br.w * 0.5f, br.y + 10.f, 12, Color(6, 24, 12, 255), true,
-                   HAlign::Center);
-        }
-    } else if (t.kind == TileKind::ModMode) {
-        bool asi = ctx.settings.carlnxModded;
-        const char* m = asi ? "ASI" : "VANILLA";
-        Color mc = asi ? kAmber : Color(190, 205, 230, 255);
-        r.text(m, rc.x + rc.w - 10.f, rc.y + 16.f, 12, mc, true, HAlign::Right);
-    } else if (locked) {
-        r.text("v1.2.1", rc.x + rc.w - 10.f, rc.y + 16.f, 12, Color(190, 205, 230, 220), true, HAlign::Right);
-    }
-}
-
-void Dashboard::drawHint(Renderer& r, const DashCtx& ctx) {
-    if (tiles_.empty()) return;
-    const Tile& t = tiles_[focus_];
-    std::string hint;
-    switch (t.kind) {
-        case TileKind::Game: {
-            const GameState& s = ctx.games.state(t.game);
-            const GameDef& d = ctx.games.def(t.game);
-            if (s.status == GameStatus::ComingSoon) {
-                hint = tr(S::HintSoon);
-            } else {
-                LaunchMode m = ctx.settings.carlnxModded ? LaunchMode::Modded : LaunchMode::Vanilla;
-                hint = ctx.games.launchTarget(t.game, ctx.games.hasModMode(t.game) ? m : LaunchMode::Vanilla);
-                if (!s.missing.empty()) {
-                    hint += "   \xE2\x80\xA2   ";
-                    hint += tr(S::Missing);
-                    for (size_t i = 0; i < s.missing.size(); ++i) hint += (i ? ", " : "") + s.missing[i];
-                }
-                (void)d;
+    // 2. Horizontal Card Carousel (clipped horizontally & strictly above FooterBar)
+    {
+        ui::ScopedClip clip(r, {0.f, 360.f, (float)Renderer::W, ui::kFooterY - 360.f});
+        for (int pass = 0; pass < 2; ++pass) {
+            for (int i = 0; i < (int)tiles_.size(); ++i) {
+                bool isFoc = (i == focus_);
+                if ((pass == 0) == isFoc) continue;
+                const Tile& t = tiles_[i];
+                if (t.rect.x > Renderer::W + 24.f || t.rect.x + t.rect.w < -24.f) continue;
+                if (t.kind == TileKind::Game) drawGameCard(r, ctx, t, isFoc);
+                else drawUtilityCard(r, ctx, t, isFoc);
             }
-            break;
         }
-        case TileKind::Update:      hint = tr(S::HintUpdate); break;
-        case TileKind::ModMode:     hint = tr(S::HintMod); break;
-        case TileKind::Settings:    hint = tr(S::HintSettings); break;
-        case TileKind::DataLog:     hint = tr(S::HintData); break;
-        case TileKind::Achievement: hint = tr(S::HintAch); break;
     }
-    r.textFit(hint, kLeft, 548.f, 17, Color(225, 232, 245, 170), kRight - kLeft);
+
+    // 3. Global TopBar
+    ui::TopBarModel top;
+    top.isHomeTabs = true;
+    top.activeHomeTab = homeTab_;
+    ui::drawTopBar(r, ctx, top);
+    for (int i = 0; i < 4; ++i) tabRects_[i] = top.homeTabRects[i];
+    hwPillRect_ = top.hwPillRect;
+
+    // 4. Global FooterBar
+    const bool onGame = !tiles_.empty() && tiles_[focus_].kind == TileKind::Game;
+    std::vector<ui::FooterItem> fItems;
+    if (onGame) {
+        fItems.push_back({Btn::A, "Buka Detail", (int)Action::Activate});
+        fItems.push_back({Btn::X, "Main Cepat", (int)Action::QuickPlay});
+    } else {
+        fItems.push_back({Btn::A, "Buka", (int)Action::Activate});
+    }
+    fItems.push_back({Btn::Y, "Info Perangkat", (int)Action::OpenDeviceCheck});
+    fItems.push_back({Btn::Plus, "Pengaturan", (int)Action::OpenSettings});
+    ui::drawFooterBar(r, ctx, fItems, ui::FooterVariant::Default);
+
+    footerHits_.clear();
+    for (const auto& fi : fItems) {
+        footerHits_.push_back({(Action)fi.actionId, fi.rect});
+    }
 }
 
-void Dashboard::drawBottomBar(Renderer& r, const DashCtx& ctx) {
-    r.vGradient({0, kBottomY, (float)Renderer::W, Renderer::H - kBottomY}, Color(3, 10, 30, 70),
-                Color(3, 10, 30, 190));
-    r.fillRect({0, kBottomY, (float)Renderer::W, 1}, Color(255, 255, 255, 30));
+void Dashboard::drawHeroSection(Renderer& r, const DashCtx& ctx) {
+    hasNowPlayingRect_ = false;
+    if (tiles_.empty()) return;
 
-    bool onGame = !tiles_.empty() && tiles_[focus_].kind == TileKind::Game;
-    prompts_.clear();
-    prompts_.push_back({Btn::A, onGame ? tr(S::Play) : tr(S::Select), Action::Activate});
-    prompts_.push_back({Btn::X, tr(S::CheckUpdate), Action::CheckUpdate});
-    prompts_.push_back({Btn::Y, tr(S::VanillaAsi), Action::ToggleMode});
-    prompts_.push_back({Btn::Plus, tr(S::Settings), Action::OpenSettings});
+    const Tile& foc = tiles_[focus_];
+    SDL_Texture* heroTex = ctx.utilHero;
+    if (foc.kind == TileKind::Game && ctx.heroes && foc.game >= 0 &&
+        (size_t)foc.game < ctx.games.count()) {
+        if (ctx.heroes[foc.game]) heroTex = ctx.heroes[foc.game];
+    }
 
-    promptsRight_.clear();
-    promptsRight_.push_back({Btn::Minus, tr(S::Exit), Action::Exit});
+    // Panoramic backdrop fading into obsidian
+    if (heroTex) {
+        r.texture(heroTex, {0.f, ui::kTopBarH, (float)Renderer::W, 316.f});
+    }
 
-    const float cy = 686.f;
-    drawPrompts(r, prompts_, kLeft, cy, false);
-    drawPrompts(r, promptsRight_, kRight, cy, true);
+    const float leftX = 52.f;
+    std::string heroTitle;
+    std::string pillText;
+    ui::BadgeTone pillTone = ui::BadgeTone::Emerald;
+    std::string leftMeta;
+    Icon leftMetaIcon = Icon::Clock;
+    std::string statusWord = "Siap Digunakan";
 
-    float vx = promptsRight_.empty() ? kRight : promptsRight_[0].rect.x - 16.f;
-    r.text("v" GL_VERSION_STR, vx, cy, 14, Color(200, 210, 230, 120), false, HAlign::Right);
-    (void)ctx;
+    if (foc.kind == TileKind::Game) {
+        const GameDef& d = ctx.games.def((size_t)foc.game);
+        const GameState& s = ctx.games.state((size_t)foc.game);
+        heroTitle = d.title;
+        leftMeta = s.playtimeLabel;
+
+        std::string ver = formatVerBadge(d, s);
+        switch (s.status) {
+            case GameStatus::Ready:
+                pillText = (ver.empty() ? std::string("Terpasang") : (ver + "  \xE2\x80\xA2  Terpasang"));
+                if (ctx.games.hasModMode((size_t)foc.game) && ctx.settings.carlnxModded) {
+                    pillText += " (ASI)";
+                }
+                pillTone = ui::BadgeTone::Emerald;
+                statusWord = "Siap Dimainkan";
+                break;
+            case GameStatus::AssetsMissing:
+                pillText = (ver.empty() ? std::string("Aset Belum Lengkap")
+                                        : (ver + "  \xE2\x80\xA2  Aset Belum Lengkap"));
+                pillTone = ui::BadgeTone::Amber;
+                statusWord = "Aset Belum Lengkap";
+                break;
+            case GameStatus::NroMissing:
+                pillText = "Belum Terpasang  \xE2\x80\xA2  " + d.subtitle;
+                pillTone = ui::BadgeTone::Red;
+                statusWord = "Belum Terpasang";
+                break;
+            case GameStatus::ComingSoon:
+                pillText = "SEGERA HADIR  \xE2\x80\xA2  " + d.subtitle;
+                pillTone = ui::BadgeTone::Amber;
+                statusWord = "Segera Hadir";
+                break;
+        }
+    } else {
+        // Focusing "+ Game Custom" or any Utility card: NEVER show a sticky game status pill!
+        UtilMeta um = utilityMeta(foc.kind);
+        heroTitle = um.heroTitle;
+        pillText = um.heroBadge;
+        pillTone = (foc.kind == TileKind::Update && ctx.updater.availableCount() > 0)
+                       ? ui::BadgeTone::SolidEmerald
+                       : ui::BadgeTone::Emerald;
+        leftMeta = um.heroDesc;
+        leftMetaIcon = um.icon;
+        if (foc.kind == TileKind::Update && ctx.updater.availableCount() > 0) {
+            statusWord = "Pembaruan Tersedia";
+        }
+    }
+
+    // Large Hero Title
+    r.textFit(heroTitle, leftX, 212.f, 50, kWhite, 760.f, true);
+
+    // Status & Version Pill directly below title
+    ui::drawBadgePill(r, leftX, 268.f, pillText, pillTone, ctx.settings.theme, 13, false);
+
+    // Bottom hero metadata line: Left = playtime / description, Right = Storage & Status
+    r.texture(ctx.icons.get(leftMetaIcon), {leftX, 304.f, 16.f, 16.f}, kMuted);
+    r.textFit(leftMeta, leftX + 24.f, 312.f, 14, kMuted, 560.f, false);
+
+    std::string rightMeta;
+    if (ctx.status.sdFreeGB >= 0.0 && ctx.status.sdTotalGB > 0.0) {
+        char sbuf[96];
+        std::snprintf(sbuf, sizeof(sbuf), "Penyimpanan: %.1f GB Bebas / %.1f GB",
+                      ctx.status.sdFreeGB, ctx.status.sdTotalGB);
+        rightMeta = std::string(sbuf) + "  \xE2\x80\xA2  Status: " + statusWord;
+    } else if (ctx.status.sdFreeGB >= 0.0) {
+        char sbuf[64];
+        std::snprintf(sbuf, sizeof(sbuf), "Penyimpanan: %.1f GB Bebas", ctx.status.sdFreeGB);
+        rightMeta = std::string(sbuf) + "  \xE2\x80\xA2  Status: " + statusWord;
+    } else {
+        rightMeta = "Status: " + statusWord;
+    }
+    r.text(rightMeta, kCarouselRight, 312.f, 14, kMuted, false, HAlign::Right);
+
+    // Compact Now Playing pill at top-right of hero (hidden while toast is active to prevent overlap)
+    if (!ctx.toastActive && ctx.audio.hasActiveUserTrack() && ctx.audio.activeTrack()) {
+        const bool paused = (ctx.audio.playerState() == PlayerState::Paused);
+        std::string np = std::string(paused ? "Jeda: " : "Memutar: ") + ctx.audio.activeTrack()->title;
+        float nw = std::min(340.f, (float)r.textWidth(np, 13, true) + 42.f);
+        SDL_FRect nrc{kCarouselRight - nw, 72.f, nw, 28.f};
+        nowPlayingRect_ = nrc;
+        hasNowPlayingRect_ = true;
+        const ThemePalette& pal = themePalette(ctx.settings.theme);
+        r.fillRoundRect(nrc, 14.f, Color(14, 24, 24, 224));
+        r.strokeRoundRect(nrc, 14.f, 1.f, pal.accent.withAlpha(0.65f));
+        r.texture(ctx.icons.get(paused ? Icon::Pause : Icon::Music),
+                  {nrc.x + 10.f, nrc.y + 6.f, 16.f, 16.f}, pal.accentSoft);
+        r.textFit(np, nrc.x + 31.f, nrc.y + 14.f, 12, kWhite, nw - 42.f, true);
+    }
+}
+
+void Dashboard::drawGameCard(Renderer& r, const DashCtx& ctx, const Tile& t, bool isFocused) {
+    const ThemePalette& pal = themePalette(ctx.settings.theme);
+    const GameDef& d = ctx.games.def((size_t)t.game);
+    const GameState& s = ctx.games.state((size_t)t.game);
+    const SDL_FRect& rc = t.rect;
+    const float rad = 16.f;
+
+    if (t.anim > 0.02f) {
+        ui::drawFocusRing(r, rc, rad, t.anim, ctx.settings.theme);
+    }
+
+    // Base card fill & artwork (aspect-cropped cleanly inside rounded frame)
+    r.fillRoundRect(rc, rad, Color(20, 28, 34, 255));
+    if (ctx.covers && ctx.covers[t.game]) {
+        r.textureCover(ctx.covers[t.game], rc);
+    }
+
+    if (s.status == GameStatus::ComingSoon || s.status == GameStatus::NroMissing) {
+        r.fillRoundRect(rc, rad, Color(6, 10, 14, 72));
+    }
+
+    // Bottom dark gradient for crisp white title legibility
+    r.vGradient({rc.x, rc.y + rc.h * 0.44f, rc.w, rc.h * 0.56f},
+                Color(6, 10, 14, 0), Color(6, 10, 14, 224));
+
+    if (!isFocused) {
+        r.strokeRoundRect(rc, rad, 1.f, Color(255, 255, 255, 36));
+    }
+
+    // Pinned top-right card tags ("SEGERA HADIR" on reborn3DX+, or "UPDATE" when OTA newer exists)
+    if (s.status == GameStatus::ComingSoon) {
+        ui::drawBadgePill(r, rc.x + rc.w - 12.f, rc.y + 24.f, "SEGERA HADIR",
+                          ui::BadgeTone::Amber, ctx.settings.theme, 11, false, nullptr,
+                          Icon::Check, HAlign::Right);
+    } else {
+        std::string remVer;
+        if (ctx.updater.gameHasUpdate(t.game, &remVer)) {
+            ui::drawBadgePill(r, rc.x + rc.w - 12.f, rc.y + 24.f, "UPDATE v" + remVer,
+                              ui::BadgeTone::SolidEmerald, ctx.settings.theme, 11, false, nullptr,
+                              Icon::Check, HAlign::Right);
+        }
+    }
+
+    // Optional top-left ASI badge if active on CarlNX
+    if (ctx.games.hasModMode((size_t)t.game) && ctx.settings.carlnxModded) {
+        ui::drawBadgePill(r, rc.x + 12.f, rc.y + 24.f, "ASI", ui::BadgeTone::SolidEmerald,
+                          ctx.settings.theme, 11);
+    }
+
+    // Bottom-left Title & Subtitle (matching Mockup #9 — zero ugly truncation on Super3DX+NX!)
+    const int titleFs = (int)std::lround(lerpf(19.f, 29.f, t.anim));
+    const float padX = lerpf(16.f, 22.f, t.anim);
+    const bool showSub = (t.anim > 0.25f) && !d.subtitle.empty() && s.status != GameStatus::ComingSoon;
+    const float titleY = showSub ? (rc.y + rc.h - 44.f) : (rc.y + rc.h - 24.f);
+
+    r.textFit(d.title, rc.x + padX, titleY, titleFs, kWhite, rc.w - padX * 2.f, true, HAlign::Left);
+    if (showSub) {
+        r.textFit(d.subtitle, rc.x + padX, rc.y + rc.h - 20.f, 14,
+                  Color(200, 214, 222, (uint8_t)(240 * t.anim)), rc.w - padX * 2.f, false,
+                  HAlign::Left);
+    }
+
+    if (ctx.touch.active && ui::rectContains(rc, ctx.touch.x, ctx.touch.y)) {
+        r.fillRoundRect(rc, rad, Color(pal.accent.r, pal.accent.g, pal.accent.b, 42));
+    }
+}
+
+void Dashboard::drawUtilityCard(Renderer& r, const DashCtx& ctx, const Tile& t, bool isFocused) {
+    const ThemePalette& pal = themePalette(ctx.settings.theme);
+    const SDL_FRect& rc = t.rect;
+    const float rad = 16.f;
+
+    ui::drawGlassCard(r, ctx, rc, rad, isFocused, t.anim);
+
+    // Subtle top-left glass sheen matching "+ Game Custom" card in Mockup #9
+    r.vGradient({rc.x + 2.f, rc.y + 2.f, rc.w - 4.f, rc.h * 0.45f},
+                Color(255, 255, 255, 16), Color(255, 255, 255, 0));
+
+    UtilMeta um = utilityMeta(t.kind);
+
+    // Centered rounded-square icon emblem
+    const float boxSz = lerpf(54.f, 60.f, t.anim);
+    SDL_FRect iconBox{rc.x + (rc.w - boxSz) * 0.5f, rc.y + rc.h * 0.36f - boxSz * 0.5f,
+                      boxSz, boxSz};
+    r.fillRoundRect(iconBox, 14.f, Color(pal.accent.r, pal.accent.g, pal.accent.b, isFocused ? 44 : 26));
+    r.strokeRoundRect(iconBox, 14.f, 1.2f,
+                      isFocused ? pal.accent.withAlpha(0.85f) : pal.accent.withAlpha(0.38f));
+
+    const float icSz = boxSz * 0.48f;
+    r.texture(ctx.icons.get(um.icon),
+              {iconBox.x + (boxSz - icSz) * 0.5f, iconBox.y + (boxSz - icSz) * 0.5f, icSz, icSz},
+              isFocused ? pal.accentSoft : kMuted);
+
+    // Notification badge on Pembaruan OTA card if updates exist
+    if (t.kind == TileKind::Update && ctx.updater.availableCount() > 0) {
+        char bbuf[16];
+        std::snprintf(bbuf, sizeof(bbuf), "%d", ctx.updater.availableCount());
+        r.fillCircle(rc.x + rc.w - 22.f, rc.y + 22.f, 11.f, kGreen);
+        r.text(bbuf, rc.x + rc.w - 22.f, rc.y + 22.f, 12, Color(6, 24, 12, 255), true,
+               HAlign::Center);
+    } else if (t.kind == TileKind::UserTracks && ctx.audio.hasActiveUserTrack()) {
+        bool paused = (ctx.audio.playerState() == PlayerState::Paused);
+        ui::drawBadgePill(r, rc.x + rc.w - 12.f, rc.y + 22.f, paused ? "JEDA" : "AKTIF",
+                          paused ? ui::BadgeTone::Amber : ui::BadgeTone::SolidEmerald,
+                          ctx.settings.theme, 10, false, nullptr, Icon::Check, HAlign::Right);
+    }
+
+    // Bottom-left card title & subtitle
+    const float padX = 16.f;
+    r.textFit(um.cardTitle, rc.x + padX, rc.y + rc.h - 42.f, 18, kWhite, rc.w - padX * 2.f, true);
+    r.textFit(um.cardSub, rc.x + padX, rc.y + rc.h - 20.f, 13, kMuted, rc.w - padX * 2.f, false);
 }

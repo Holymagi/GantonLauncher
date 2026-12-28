@@ -1,41 +1,57 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
+#include "audio/audio_manager.hpp"
 #include "config/games.hpp"
 #include "config/settings.hpp"
 #include "net/updater.hpp"
 #include "platform/switch_sys.hpp"
 #include "ui/icons.hpp"
 #include "ui/renderer.hpp"
+#include "ui/theme.hpp"
 
 #include <string>
 #include <vector>
 
-enum class TileKind { Game, Update, ModMode, Settings, DataLog, Achievement };
+enum class TileKind {
+    Game,
+    CustomAdd,
+    DeviceCheck,
+    UserTracks,
+    Gallery,
+    Update,
+    Settings,
+    Community,
+    ModMode,
+    DataLog,
+    Achievement,
+};
 
 enum class Action {
     None,
-    Activate,      // A on dashboard (play / open tile)
-    CheckUpdate,   // X
-    ToggleMode,    // Y
-    OpenSettings,  // +
-    Exit,          // -
-    Close,         // B in modals
-    Rescan,        // X in Data & Log
-    Refresh,       // X in Update modal
-    Cancel,        // B during active download
+    Activate,        // A (open detail on Game, or open utility)
+    QuickPlay,       // X on Beranda (fast launch focused game)
+    Back,            // B on sub-screens
+    OpenDeviceCheck, // Y / Hardware pill / Cek Perangkat
+    OpenGallery,     // Galeri Foto
+    OpenUserTracks,  // Pemutar Musik
+    OpenCommunity,   // Tentang / Komunitas
+    CheckUpdate,     // Pembaruan OTA
+    ToggleMode,      // Toggle ASI / Vanilla
+    OpenSettings,    // + / Pengaturan
+    Exit,            // - / Exit
+    Close,           // B in legacy modals
+    Rescan,          // X rescan
+    Refresh,         // Refresh
+    Cancel,          // Cancel download
+    PlayPause,       // Play/Pause music
+    StopMusic,       // Stop music
 };
 
-struct Prompt {
-    Btn btn = Btn::None;
-    std::string label;
-    Action action = Action::None;
-    SDL_FRect rect{0, 0, 0, 0};
+struct TouchFeedback {
+    bool active = false;  // true while finger is pressed (not dragging)
+    float x = 0.f;
+    float y = 0.f;
 };
-
-// Draws a row of pill-shaped button prompts. Fills each prompt's rect for touch hit-testing.
-// If rightAlign, `x` is the right edge and prompts are laid out right-to-left.
-void drawPrompts(Renderer& r, std::vector<Prompt>& prompts, float x, float yCenter, bool rightAlign);
-Action hitPrompts(const std::vector<Prompt>& prompts, float x, float y);
 
 // Colour + label for a game's validation status.
 Color statusColor(GameStatus s);
@@ -45,11 +61,17 @@ struct DashCtx {
     const GameRegistry& games;
     const Settings& settings;
     const Updater& updater;
+    const AudioManager& audio;
     const sys::Status& status;
     bool fullRam;
     const IconSet& icons;
     SDL_Texture* const* covers;   // one per game slot
+    SDL_Texture* const* heroes;   // one panoramic hero per game slot
+    SDL_Texture* utilHero;        // panoramic hero for Custom / Utility items
     float time;
+    float uiFps;
+    TouchFeedback touch;
+    bool toastActive = false;
 };
 
 struct Tile {
@@ -63,35 +85,52 @@ class Dashboard {
 public:
     void build(const GameRegistry& games);
 
+    int  activeTab() const { return homeTab_; }
+    void setTab(int tab, const GameRegistry& games);
+    void cycleTab(int delta, const GameRegistry& games);
+
     int  tileCount() const { return (int)tiles_.size(); }
     const Tile& tile(int i) const { return tiles_[i]; }
     int  focus() const { return focus_; }
     void setFocus(int i);
     void move(int delta);
-    int  firstActionTile() const;
-    int  activeGame() const { return lastGame_; }   // last focused game slot
+    int  activeGame() const { return lastGame_; }
 
-    void update(float dt);
+    // Horizontal touch drag scrolling across the card carousel.
+    void scrollBy(float deltaX);
+
+    void update(float dt, bool animate = true);
     void draw(Renderer& r, const DashCtx& ctx);
 
     int    hitTile(float x, float y) const;
+    int    hitHomeTab(float x, float y) const;
     Action hitPrompt(float x, float y) const;
 
 private:
-    float tileScale(const Tile& t, float anim) const;
-    void drawTopBar(Renderer& r, const DashCtx& ctx);
-    void drawStatusPill(Renderer& r, const DashCtx& ctx);
-    void drawGameCard(Renderer& r, const DashCtx& ctx, const Tile& t);
-    void drawActionTile(Renderer& r, const DashCtx& ctx, const Tile& t);
-    void drawFocusGlow(Renderer& r, const SDL_FRect& rc, float radius, float a);
-    void drawHint(Renderer& r, const DashCtx& ctx);
-    void drawBottomBar(Renderer& r, const DashCtx& ctx);
+    float cardWidth(const Tile& t, float anim) const;
+    float cardHeight(const Tile& t, float anim) const;
+    float maxScroll() const;
 
+    void drawHeroSection(Renderer& r, const DashCtx& ctx);
+    void drawGameCard(Renderer& r, const DashCtx& ctx, const Tile& t, bool isFocused);
+    void drawUtilityCard(Renderer& r, const DashCtx& ctx, const Tile& t, bool isFocused);
+
+    int homeTab_ = 0; // 0 = Beranda, 1 = Pustaka, 2 = Custom, 3 = Utilitas
     std::vector<Tile> tiles_;
     int focus_ = 0;
     int lastGame_ = 0;
     float scroll_ = 0.f;
     float scrollTarget_ = 0.f;
-    std::vector<Prompt> prompts_;
-    std::vector<Prompt> promptsRight_;
+    bool manualScroll_ = false;
+
+    SDL_FRect tabRects_[4] = {};
+    SDL_FRect hwPillRect_{0, 0, 0, 0};
+    SDL_FRect nowPlayingRect_{0, 0, 0, 0};
+    bool hasNowPlayingRect_ = false;
+
+    struct FooterHit {
+        Action action = Action::None;
+        SDL_FRect rect{0, 0, 0, 0};
+    };
+    std::vector<FooterHit> footerHits_;
 };

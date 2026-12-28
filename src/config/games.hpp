@@ -13,29 +13,39 @@ struct GameDef {
     std::string subtitle;
     std::string installDir;
     std::string vanillaNro;
-    std::string moddedNro;     // empty = no mod mode
-    std::string symbolsFile;   // required for mod mode
-    std::string logFile;       // optional log viewer source
-    std::string channel;       // e.g. "BETA"
+    std::string moddedNro;        // primary v0.4.0 ASI loader path (e.g. sdmc:/switch/CarlNX-ASI/CarlNX-ASI.nro)
+    std::string legacyModdedNro;  // fallback v0.3.0 ASI loader path (e.g. sdmc:/switch/CarlNX/CarlNX-ASI.nro)
+    std::string asiDir;           // primary ASI directory (sdmc:/switch/CarlNX-ASI)
+    std::string symbolsFile;      // required for mod mode
+    std::string altSymbolsFile;   // optional symbols file inside CarlNX-ASI/
+    std::string logFile;          // optional log viewer source
+    std::string prevLogFile;      // optional previous session log
+    std::string channel;          // e.g. "BETA"
     std::vector<std::string> requiredDirs;
     bool requiresFullRam = true;
-    bool futureSlot = false;   // reserved slot ("Coming Soon" if not installed)
-    int coverStyle = 0;        // procedural cover art style
+    bool futureSlot = false;      // reserved slot ("Coming Soon" if not installed)
+    bool customSlot = false;      // user-added custom NRO slot
+    int coverStyle = 0;           // procedural cover & hero art style
 };
 
 struct DirCheck {
     std::string name;
     bool ok = false;
-    int files = -1;            // file count where relevant, -1 = n/a
+    int files = -1;               // file count where relevant, -1 = n/a
     bool informational = false;
 };
 
 struct GameState {
     GameStatus status = GameStatus::NroMissing;
-    std::string version;       // NACP display_version of the vanilla .nro
+    std::string version;          // NACP display_version of the vanilla .nro
     bool vanillaPresent = false;
     bool moddedPresent = false;
     bool symbolsPresent = false;
+    bool asiDirPresent = false;
+    std::string resolvedModdedNro;
+    std::string lastPlayedLabel;  // e.g. "25 Des" or "Belum Pernah"
+    std::string playtimeLabel;    // e.g. "22m Dimainkan" / "Belum Dimainkan"
+    std::string playtimeShort;    // e.g. "22m" / "--"
     std::vector<DirCheck> dirs;
     std::vector<std::string> missing;
 
@@ -45,6 +55,7 @@ struct GameState {
 class GameRegistry {
 public:
     void loadDefaults();
+    void scanCustomGames();
     void validateAll();
     void validate(size_t i);
 

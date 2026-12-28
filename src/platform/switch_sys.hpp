@@ -12,8 +12,15 @@ struct Status {
     uint32_t batteryPct    = 0;
     bool     charging      = false;
     double   sdFreeGB      = -1.0;   // < 0 = unknown
+    double   sdTotalGB     = -1.0;   // < 0 = unknown
     int      hour = 0, minute = 0;
     bool     clockKnown    = false;
+
+    // Cached hardware summary queried once on init / infrequent poll (zero per-frame IPC)
+    std::string hwPill     = "Switch \xE2\x80\xA2 Stock";
+    std::string hosVersion = "Unknown";
+    int         hosMajor   = 0;
+    bool        isEmuOrNoClock = false;
 };
 
 // Initialise optional system services (psm, nifm, pl). Never fatal.
@@ -27,6 +34,9 @@ const char* appletTypeName();
 
 // Polls battery / wifi / SD / clock. Cheap; call ~1 Hz.
 void poll(Status& st);
+
+// Pre-flight Wi-Fi / network interface check via libnx `nifmGetInternetConnectionStatus()`.
+bool checkWifiOnline(std::string* outTechDetail = nullptr);
 
 // Shared fonts (pl:u). Returns false if unavailable (e.g. some emulators).
 bool sharedFont(int type, const void** data, size_t* size);

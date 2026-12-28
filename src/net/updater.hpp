@@ -23,10 +23,13 @@ enum class UpdatePhase {
 
 enum class UpdateErr {
     None = 0,
-    NoNetwork,         // socket init failed or Wi-Fi offline / DNS failure
-    HttpError,         // timeout or HTTP 4xx/5xx error
+    WifiOffline,       // nifm pre-flight: Wi-Fi disconnected / Airplane Mode
+    IsolirOrSsl,       // ISP captive portal / isolir redirect / HTML response / SSL or clock mismatch
+    DnsError,          // CURLE_COULDNT_RESOLVE_HOST (DNS error or blocked)
+    Timeout,           // CURLE_OPERATION_TIMEDOUT / CURLE_COULDNT_CONNECT / CURLE_RECV_ERROR
+    GithubHttp,        // Actual HTTP 4xx/5xx returned from genuine GitHub host
     PolicyBlocked,     // non-GitHub Holymagi URL or disallowed BYOA destination path
-    BadManifest,       // malformed JSON or unsupported schema_version
+    BadManifest,       // malformed JSON (non-HTML) or unsupported schema_version
     InvalidChecksum,   // manifest contains placeholder / non-64-hex SHA-256
     ChecksumMismatch,  // downloaded binary SHA-256 did not match manifest
     WriteFailed,       // SD write or atomic .tmp -> dest replacement failed
@@ -68,6 +71,7 @@ struct UpdateItem {
 struct UpdateProgress {
     UpdatePhase phase = UpdatePhase::Idle;
     UpdateErr err = UpdateErr::None;
+    int httpCode = 0;              // populated when err == UpdateErr::GithubHttp
     bool busy = false;
     bool hasManifest = false;
     int activeItem = -1;
@@ -77,7 +81,7 @@ struct UpdateProgress {
     int64_t bytesTotal = 0;        // <= 0 when Content-Length unknown
     int64_t speedBps = 0;          // smoothed bytes/sec
     std::string currentFile;       // short filename being fetched
-    std::string detail;            // optional diagnostic detail (HTTP code / filename)
+    std::string detail;            // compact technical error code/detail for secondary line
     std::string updatedAt;         // manifest timestamp
 };
 
@@ -89,7 +93,7 @@ namespace updater_util {
 // - falls back to `sdmc:/switch/GantonLauncher/GantonLauncher.nro` if invalid.
 std::string normalizeSelfNroPath(const char* argv0);
 
-// Compares two SemVer strings (e.g. "0.8.0" < "0.8.1" -> -1, "v0.2.0" == "0.2.0" -> 0).
+// Compares two SemVer strings (e.g. "0.8.0" < "0.8.1" -> -1, "v0.3.0" == "0.3.0" -> 0).
 // Empty version sorts before any non-empty version.
 int semverCompare(const std::string& a, const std::string& b);
 
@@ -105,7 +109,8 @@ class Updater {
 public:
     static constexpr const char* kDefaultSelfNro =
         "sdmc:/switch/GantonLauncher/GantonLauncher.nro";
-    static constexpr const char* kUserAgent = "GantonLauncher/0.2";
+    static constexpr const char* kCaBundlePath = "romfs:/certs/cacert.pem";
+    static constexpr const char* kUserAgent = "GantonLauncher/0.4";
 
     void init(const std::string& selfNroPath);
     void shutdown();
@@ -164,6 +169,7 @@ private:
     std::string selfNroPath_ = kDefaultSelfNro;
     bool socketOk_ = false;
     bool curlOk_ = false;
+    std::atomic<bool> useRomfsCa_{false};
 
     std::thread worker_;
     mutable std::mutex mutex_;
@@ -175,6 +181,7 @@ private:
 
     std::atomic<int> phase_{static_cast<int>(UpdatePhase::Idle)};
     std::atomic<int> err_{static_cast<int>(UpdateErr::None)};
+    std::atomic<int> httpCode_{0};
     std::atomic<bool> busy_{false};
     std::atomic<bool> cancel_{false};
     std::atomic<bool> hasManifest_{false};

@@ -1,32 +1,25 @@
-# GantonLauncher (Ganton Project Hub)
+# GantonLauncher (Ganton Project Hub) — v0.4.0
 
 Open-source (`GPL-3.0-or-later`, strictly **BYOA — Bring Your Own Assets**) native Nintendo Switch (`.nro`) homebrew launcher hub for **Project Ganton** titles.
 
-> **Strictly BYOA:** GantonLauncher never bundles, distributes, or downloads copyrighted game assets, ROMs, `.nsp` packages, or keys.
+> **Strictly BYOA:** GantonLauncher never bundles, distributes, or downloads copyrighted game assets, ROMs, `.nsp` packages, or encryption keys.
 
 ## Supported Slots
-1. **CarlNX** — *GTA: San Andreas (PC v1.0)* (`sdmc:/switch/CarlNX/gta_sa.nro` + optional `CarlNX-ASI.nro` with paired `gta_sa.elf.symbols.txt`)
+1. **CarlNX** — *GTA: San Andreas (PC v1.0)* (`sdmc:/switch/CarlNX/gta_sa.nro` + optional ASI Loader in `sdmc:/switch/CarlNX-ASI/CarlNX-ASI.nro` with paired `gta_sa.elf.symbols.txt`)
 2. **Super3DX+NX** — *WMMT 3DX+* (`sdmc:/switch/Super3DXPlus-NX/Super3DXPlus-NX.nro`)
-3. **reborn3DX+** — Reserved future slot (`sdmc:/switch/reborn3DXPlus/reborn3DXPlus.nro`)
+3. **reborn3DX+** — Upcoming Project Ganton slot (`sdmc:/switch/reborn3DXPlus/reborn3DXPlus.nro`)
+4. **+ Game Custom** — User-added homebrew `.nro` entries in `sdmc:/switch/GantonLauncher/custom/`
 
-## Controls
-- **D-Pad / Left Stick:** Navigate carousel & modals
-- **L / R:** Jump between game cards and action tiles (or cycle games inside Data & Log)
-- **A:** Launch selected game / open tile / install verified update / toggle setting
-- **X:** Open Auto-Updater (or refresh `manifest.json` / rescan folders inside Data & Log)
-- **Y:** Toggle CarlNX launch mode (`Vanilla` ↔ `ASI`, requires both `CarlNX-ASI.nro` and `gta_sa.elf.symbols.txt`)
-- **+:** Open Settings & About modal
-- **B:** Cancel active download (cleans `.tmp`) / Close modal
-- **−:** Exit to hbmenu
-- **Touchscreen:** Tap to focus or activate tiles, bottom prompts, and modal rows
-
-## Custom Covers, Fonts & Manifest URL (Optional)
-- Covers: `sdmc:/switch/GantonLauncher/covers/<id>.png` (or `.jpg`) where `<id>` is `carlnx`, `super3dxplus_nx`, or `reborn3dxplus`.
-- Font override: `sdmc:/switch/GantonLauncher/font.ttf` (otherwise uses the Switch built-in shared font).
-- Manifest URL (`sdmc:/switch/GantonLauncher/launcher.ini`): `manifest_url=https://raw.githubusercontent.com/Holymagi/GantonLauncher/main/manifest.json` (restricted to official `Holymagi` GitHub HTTPS URLs; every binary is SHA-256 verified before atomic `.tmp` swap).
+## Key Features (v0.4.0 Full UI Overhaul)
+- **SteamOS + Nintendo Switch Native 16:9 Glassmorphic UI:** Cached obsidian + ambient emerald glow renderer (`60 FPS` on handheld Switch), unified `TopBar` (`L/R` Home tabs & sub-screen breadcrumbs + hardware status pill) and `FooterBar` (color-coded Switch prompts).
+- **Beranda & Game Detail (`Beranda > CarlNX`):** Dynamic panoramic hero banners, horizontal game carousel, per-game OTA verification pill, non-blocking firmware/environment warning banner, and `Aktivitas / Galeri / Pembaruan / Info Game` sub-tabs with `Sesi Terakhir` log parsing.
+- **Fullscreen Split-Screen Music Player (`Beranda > Musik`):** Apple Music-inspired split view with Now Playing cover art, audio format badge (`MP3 / FLAC / OGG / WAV / OPUS`), seekable progress bar, transport controls, and visible-range clipped `Berikutnya` queue for 300+ User Tracks at locked `60 FPS`.
+- **Fullscreen Photo Gallery (`Beranda > Galeri`):** Collapsible left sidebar (`Y Sidebar`: `Semua Foto`, `Favorit`, `Terbaru`, `Kamera CJ`, `Screenshot`, and `Los Santos / San Fierro / Las Venturas` albums), 4-column responsive grid, read-only 16-slot LRU thumbnail cache, local favorites overlay, and 720p VRAM-safe lightbox.
+- **Fullscreen 2-Column Device Diagnostics (`Beranda > Cek Perangkat`):** 1x Switch Capture bug-report dashboard (`INFO PERANGKAT`, `VERIFIKASI INSTALASI CARLNX`, and `LAPORAN FPS & SESI TERAKHIR CARLNX`) with strict live clock (`clkrst`) emulator detection (`EMULATOR / CLOCK N/A`) and privacy-safe log export.
+- **Fullscreen Split-Screen Settings (8 Submenus):** `Umum`, `Tampilan & Tema` (`Grove Emerald`, `Vice Neon`, `Obsidian Murni`), `Audio & Musik`, `Penyimpanan & BYOA` (microSD bar, BYOA/Save/Cache sizes, save backup), `Pembaruan Otomatis` (SHA-256 verified GitHub Releases updater), `Data & Log` (integrated BYOA health & log exporter), `Mode Mod (ASI)` (`CarlNX-ASI/` `.asi` script manager), and `Tentang & Lisensi` (GPL-3.0 credits, Discord & Tako QR, anti-scam notice).
 
 ## Building (devkitPro / MSYS2)
-Required portlibs: `switch-sdl2`, `switch-sdl2_ttf`, `switch-sdl2_image`, `switch-curl`, `switch-mbedtls`, `switch-jansson`, `switch-zlib`, `switch-cmake`, `switch-tools`, `switch-pkg-config`.
+Required portlibs: `switch-sdl2`, `switch-sdl2_mixer`, `switch-flac`, `switch-mpg123`, `switch-libvorbisidec`, `switch-opusfile`, `switch-libmodplug`, `switch-sdl2_ttf`, `switch-sdl2_image`, `switch-curl`, `switch-mbedtls`, `switch-jansson`, `switch-zlib`, `switch-cmake`, `switch-tools`, `switch-pkg-config`.
 
 ```bash
 export PKG_CONFIG_LIBDIR=/opt/devkitpro/portlibs/switch/lib/pkgconfig

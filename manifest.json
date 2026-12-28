@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-24T06:52:00Z",
+  "updated_at": "2026-12-26T00:00:00Z",
   "policy": "100% Free, GPL-3.0-or-later, Strictly BYOA (binaries & symbols only)",
   "launcher": {
-    "version": "0.2.0",
-    "nro_url": "https://github.com/Holymagi/GantonLauncher/releases/download/v0.2.0/GantonLauncher.nro",
+    "version": "0.4.0",
+    "nro_url": "https://github.com/Holymagi/GantonLauncher/releases/download/v0.4.0/GantonLauncher.nro",
     "nro_sha256": "df142b66713b632206d27f17d7f36fa7c327d5621f7ce0a5006b2ba39b758b0a"
   },
   "games": [
@@ -15,7 +15,7 @@
       "repo": "Holymagi/CarlNX",
       "install_dir": "sdmc:/switch/CarlNX",
       "vanilla_nro": "sdmc:/switch/CarlNX/gta_sa.nro",
-      "modded_nro": "sdmc:/switch/CarlNX/CarlNX-ASI.nro",
+      "modded_nro": "sdmc:/switch/CarlNX-ASI/CarlNX-ASI.nro",
       "symbols_file": "sdmc:/switch/CarlNX/gta_sa.elf.symbols.txt",
       "requires_full_ram": true,
       "byoa_required_dirs": [
@@ -26,15 +26,15 @@
         "text"
       ],
       "latest": {
-        "version": "0.8.0",
-        "tag": "v0.8.0",
+        "version": "0.8.1",
+        "tag": "v0.8.1",
         "channel": "BETA",
-        "changelog_short": "Gyro Aiming, Custom Button Remapping, Touchscreen Map & Walkman Mode.",
+        "changelog_short": "Dynamic Streaming Budget, Texture Recycler & Proper 16:9 Widescreen Fix.",
         "artifacts": [
           {
             "name": "gta_sa.nro",
             "dest": "sdmc:/switch/CarlNX/gta_sa.nro",
-            "url": "https://github.com/Holymagi/CarlNX/releases/download/v0.8.0/gta_sa.nro",
+            "url": "https://github.com/Holymagi/CarlNX/releases/download/v0.8.1/gta_sa.nro",
             "sha256": "ae150c63b2a76fe23865b81c3cce6e9d658e01c65f33cb264db4129d98a8ba6f"
           }
         ]
