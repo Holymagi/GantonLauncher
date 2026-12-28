@@ -1248,7 +1248,7 @@ void SettingsScreen::draw(Renderer& r, const DashCtx& ctx) {
     topBar_.breadcrumbs = {L("Beranda", "Home"), L("Pengaturan", "Settings"), tabTitle(tab_)};
     ui::drawTopBar(r, ctx, topBar_);
 
-    // 4. FooterBar ("GPL-3.0 • v0.4.0 • Ganton Project")
+    // 4. FooterBar ("GPL-3.0 • version • Ganton Project")
     footerItems_.clear();
     if (tab_ == SettingsTab::PembaruanOtomatis && ctx.updater.isBusy()) {
         footerItems_.push_back({Btn::B, L("Batalkan Unduhan", "Cancel Download"), 1});

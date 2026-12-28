@@ -10,7 +10,7 @@
 cmake_minimum_required(VERSION 3.13)
 
 project(GantonLauncher
-    VERSION 0.4.0
+    VERSION 0.5.0
     DESCRIPTION "Ganton Project Hub - Nintendo Switch homebrew launcher"
     LANGUAGES C CXX)
 

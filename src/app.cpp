@@ -466,7 +466,7 @@ void App::activateFocused(Renderer& r) {
             openSettingsScreen(r, SettingsTab::DataLog);
             break;
         case TileKind::Achievement:
-            toast_.show(L("Sistem Achievement direncanakan untuk roadmap pasca-v0.4.0",
+            toast_.show(L("Sistem Achievement direncanakan untuk rilis berikutnya",
                     "Achievements are planned for a later release"),
                         ToastKind::Info);
             break;

@@ -110,7 +110,7 @@ public:
     static constexpr const char* kDefaultSelfNro =
         "sdmc:/switch/GantonLauncher/GantonLauncher.nro";
     static constexpr const char* kCaBundlePath = "romfs:/certs/cacert.pem";
-    static constexpr const char* kUserAgent = "GantonLauncher/0.4";
+    static constexpr const char* kUserAgent = "GantonLauncher/" GL_VERSION_STR;
 
     void init(const std::string& selfNroPath);
     void shutdown();

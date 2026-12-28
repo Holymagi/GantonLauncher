@@ -1,4 +1,4 @@
-# GantonLauncher (Ganton Project Hub) — v0.4.0
+# GantonLauncher (Ganton Project Hub) — v0.5.0
 
 Open-source (`GPL-3.0-or-later`, strictly **BYOA — Bring Your Own Assets**) native Nintendo Switch (`.nro`) homebrew launcher hub for **Project Ganton** titles.
 
@@ -12,7 +12,7 @@ Open-source (`GPL-3.0-or-later`, strictly **BYOA — Bring Your Own Assets**) na
 5. **reborn3DX+** — Upcoming Project Ganton slot (`sdmc:/switch/reborn3DXPlus/reborn3DXPlus.nro`)
 6. **+ Game Custom** — User-added homebrew `.nro` entries in `sdmc:/switch/GantonLauncher/custom/`
 
-## Key Features (v0.4.0 Full UI Overhaul)
+## Key Features (v0.5.0)
 - **SteamOS + Nintendo Switch Native 16:9 Glassmorphic UI:** Cached obsidian + ambient emerald glow renderer (`60 FPS` on handheld Switch), unified `TopBar` (`L/R` Home tabs & sub-screen breadcrumbs + hardware status pill) and `FooterBar` (color-coded Switch prompts).
 - **Beranda & Game Detail (`Beranda > CarlNX`):** Dynamic panoramic hero banners, horizontal game carousel, per-game OTA verification pill, non-blocking firmware/environment warning banner, and `Aktivitas / Galeri / Pembaruan / Info Game` sub-tabs with `Sesi Terakhir` log parsing.
 - **Music Player & Custom Background Music (`Beranda > Musik`):** Put your own `.mp3`, `.ogg`, `.wav`, `.flac` or `.opus` files in `sdmc:/switch/GantonLauncher/music/` (album subfolders are fine) and they replace the built-in menu track; the last song is remembered. A second tab plays the CarlNX `User Tracks` folder (`user_tracks_dir` in `launcher.ini`). Unreadable files are skipped, and the built-in track returns when the folder is empty.
@@ -40,7 +40,7 @@ The picked image is saved as `<id>.picked.jpg` next to your own files and takes 
 Slot ids: `carlnx`, `revc`, `gta3`, `super3dxplus_nx`, `reborn3dxplus`, and `custom_<file name without .nro>`.
 
 ## Building (devkitPro / MSYS2)
-Required portlibs: `switch-sdl2`, `switch-sdl2_mixer`, `switch-flac`, `switch-mpg123`, `switch-libvorbisidec`, `switch-opusfile`, `switch-libmodplug`, `switch-sdl2_ttf`, `switch-sdl2_image`, `switch-curl`, `switch-mbedtls`, `switch-jansson`, `switch-zlib`, `switch-cmake`, `switch-tools`, `switch-pkg-config`.
+Required portlibs: `switch-sdl2`, `switch-sdl2_mixer`, `switch-flac`, `switch-mpg123`, `switch-libvorbisidec`, `switch-opusfile`, `switch-libmodplug`, `switch-sdl2_ttf`, `switch-sdl2_image`, `switch-libjpeg-turbo`, `switch-curl`, `switch-mbedtls`, `switch-jansson`, `switch-zlib`, `switch-cmake`, `switch-tools`, `switch-pkg-config`.
 
 ```bash
 export PKG_CONFIG_LIBDIR=/opt/devkitpro/portlibs/switch/lib/pkgconfig

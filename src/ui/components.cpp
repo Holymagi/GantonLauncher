@@ -92,7 +92,7 @@ void drawTopBar(Renderer& r, const DashCtx& ctx, TopBarModel& model) {
 
     const float cy = kTopBarH * 0.5f;
 
-    // 1. Left: "GantonLauncher" + "v0.4.0" + emerald status dot
+    // 1. Left: "GantonLauncher" + version + emerald status dot
     int brandW = r.text("GantonLauncher", kPadX, cy, 20, kWhite, true);
     std::string verStr = std::string("v") + GL_VERSION_STR;
     int verW = r.text(verStr, kPadX + brandW + 8.f, cy + 1.f, 14, kTextMuted, false);

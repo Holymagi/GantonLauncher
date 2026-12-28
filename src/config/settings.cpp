@@ -85,7 +85,7 @@ void Settings::load() {
 bool Settings::save() const {
     if (!fsx::mkdirs(kDir)) return false;
     std::string out;
-    out += "# GantonLauncher v0.4.0 settings (auto-generated)\n";
+    out += "# GantonLauncher v" GL_VERSION_STR " settings (auto-generated)\n";
     out += "[launcher]\n";
     out += std::string("lang=") + (lang == i18n::Lang::EN ? "en" : "id") + "\n";
     out += std::string("carlnx_mode=") + (carlnxModded ? "asi" : "vanilla") + "\n";

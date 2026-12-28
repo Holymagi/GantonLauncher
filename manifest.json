@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-26T00:00:00Z",
+  "updated_at": "2026-12-28T00:00:00Z",
   "policy": "100% Free, GPL-3.0-or-later, Strictly BYOA (binaries & symbols only)",
   "launcher": {
-    "version": "0.4.0",
-    "nro_url": "https://github.com/Holymagi/GantonLauncher/releases/download/v0.4.0/GantonLauncher.nro",
-    "nro_sha256": "df142b66713b632206d27f17d7f36fa7c327d5621f7ce0a5006b2ba39b758b0a"
+    "version": "0.5.0",
+    "nro_url": "https://github.com/Holymagi/GantonLauncher/releases/download/0.5.0/GantonLauncher.nro",
+    "nro_sha256": "426439883bda172aaee5ab43b63d49a4bb4342f3cba9484c1113f84384ee7fea"
   },
   "games": [
     {
