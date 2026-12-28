@@ -6,7 +6,8 @@
 
 #include "ui/icons.hpp"
 
-#include <SDL2/SDL_image.h>
+#include "media/image_file.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -142,42 +143,6 @@ SDL_Surface* rasterColor(int size, float cornerRadius, F shader) {
 }
 
 using art::kCoverRadius;
-
-// Shrinks `src` (consumed) to w x h from the given crop. Halves repeatedly first, because a
-// single bilinear step skips source pixels and shimmers when the artwork is much larger.
-SDL_Surface* downscale(SDL_Surface* src, SDL_Rect crop, int w, int h) {
-    while (crop.w >= w * 2 && crop.h >= h * 2) {
-        SDL_Surface* half = SDL_CreateRGBSurfaceWithFormat(0, crop.w / 2, crop.h / 2, 32,
-                                                           SDL_PIXELFORMAT_RGBA32);
-        if (!half) break;
-        SDL_Rect hr{0, 0, half->w, half->h};
-        if (SDL_SoftStretchLinear(src, &crop, half, &hr) != 0) {
-            SDL_FreeSurface(half);
-            break;
-        }
-        SDL_FreeSurface(src);
-        src = half;
-        crop = hr;
-    }
-    SDL_Surface* dst = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_RGBA32);
-    if (dst) {
-        SDL_Rect dr{0, 0, w, h};
-        if (SDL_SoftStretchLinear(src, &crop, dst, &dr) != 0) {
-            SDL_SetSurfaceBlendMode(src, SDL_BLENDMODE_NONE);
-            SDL_BlitScaled(src, &crop, dst, &dr);
-        }
-    }
-    SDL_FreeSurface(src);
-    return dst;
-}
-
-SDL_Surface* loadRgba(const std::string& path) {
-    SDL_Surface* raw = IMG_Load(path.c_str());
-    if (!raw) return nullptr;
-    SDL_Surface* src = SDL_ConvertSurfaceFormat(raw, SDL_PIXELFORMAT_RGBA32, 0);
-    SDL_FreeSurface(raw);
-    return src;
-}
 
 // ---------------------------------------------------------------- icon SDFs
 
@@ -444,6 +409,11 @@ float iconTrash(V2 p) {
     return U(lid, U(Sub(can, hollow), slats));
 }
 
+float iconSearch(V2 p) {
+    float ring = Sub(sdCircle(p, {0.43f, 0.43f}, 0.25f), sdCircle(p, {0.43f, 0.43f}, 0.175f));
+    return U(ring, sdSeg(p, {0.63f, 0.63f}, {0.80f, 0.80f}, 0.045f));
+}
+
 // ---------------------------------------------------------------- cover & hero shaders
 
 float palmSilhouette(V2 p, float bx, float baseY, float scale, float lean, float aspectX) {
@@ -642,6 +612,7 @@ bool IconSet::build(SDL_Renderer* ren, int size) {
         iconCheck, iconCross,
         iconPlus, iconClock, iconFolder, iconSdCard, iconInfo, iconPalette, iconSidebar,
         iconWarn, iconDownload, iconTrash,
+        iconSearch,
     };
     bool ok = true;
     for (int i = 0; i < (int)Icon::Count; ++i) {
@@ -671,11 +642,11 @@ SDL_Texture* buildCover(SDL_Renderer* ren, int style, int size) {
 }
 
 SDL_Texture* loadUserCover(SDL_Renderer* ren, const std::string& path, int size) {
-    SDL_Surface* src = loadRgba(path);
+    SDL_Surface* src = img::loadRgba(path);
     if (!src) return nullptr;
     const int side = std::min(src->w, src->h);
     SDL_Surface* dst =
-        downscale(src, {(src->w - side) / 2, (src->h - side) / 2, side, side}, size, size);
+        img::downscale(src, {(src->w - side) / 2, (src->h - side) / 2, side, side}, size, size);
     if (!dst) return nullptr;
 
     const float inv = 1.f / size;
@@ -711,7 +682,7 @@ SDL_Texture* buildHero(SDL_Renderer* ren, int style, int w, int h) {
 }
 
 SDL_Texture* loadUserHero(SDL_Renderer* ren, const std::string& path, int w, int h) {
-    SDL_Surface* src = loadRgba(path);
+    SDL_Surface* src = img::loadRgba(path);
     if (!src) return nullptr;
 
     const float dstAspect = (float)w / (float)std::max(1, h);
@@ -724,7 +695,7 @@ SDL_Texture* loadUserHero(SDL_Renderer* ren, const std::string& path, int w, int
         sr.h = std::max(1, (int)std::lround(src->w / dstAspect));
         sr.y = (src->h - sr.h) / 2;
     }
-    SDL_Surface* dst = downscale(src, sr, w, h);
+    SDL_Surface* dst = img::downscale(src, sr, w, h);
     applyHeroObsidianFade(dst, true);
     return dst ? toTexture(ren, dst) : nullptr;
 }

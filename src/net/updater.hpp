@@ -127,6 +127,9 @@ public:
     // Requests immediate cancellation of an in-flight check or download (`B` button).
     void requestCancel();
 
+    // Sockets and curl are initialised here once and shared with the artwork downloader.
+    bool networkReady() const { return socketOk_ && curlOk_; }
+
     bool isBusy() const { return busy_.load(std::memory_order_acquire); }
     bool hasManifest() const { return hasManifest_.load(std::memory_order_acquire); }
 

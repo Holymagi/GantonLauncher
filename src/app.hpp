@@ -9,6 +9,7 @@
 #include "ui/dashboard.hpp"
 #include "ui/icons.hpp"
 #include "ui/renderer.hpp"
+#include "ui/screen_artwork.hpp"
 #include "ui/screen_detail.hpp"
 #include "ui/screen_device.hpp"
 #include "ui/screen_gallery.hpp"
@@ -26,6 +27,7 @@ enum class ActiveScreen {
     Gallery,
     DeviceCheck,
     Settings,
+    Artwork,
 };
 
 class App {
@@ -38,6 +40,8 @@ public:
 private:
     void rebuildArtwork(Renderer& r);
     void freeArtwork();
+    void loadCover(Renderer& r, size_t slot);
+    void reloadSlotArtwork(Renderer& r, int slot, ArtKind kind);
     // Hero banners: at most two full-size artwork textures stay in memory (shown + fading out).
     void updateHero(Renderer& r, float dt);
     SDL_Texture* heroTexture(Renderer& r, int slot);
@@ -55,6 +59,7 @@ private:
     void handleGalleryCmd(GalleryCmd cmd);
     void handleDeviceCmd(DeviceCmd cmd);
     void handleSettingsCmd(Renderer& r, SettingsCmd cmd);
+    void handleArtworkCmd(Renderer& r, ArtworkCmd cmd);
     void handleTap(Renderer& r, float x, float y);
 
     void activateFocused(Renderer& r);
@@ -96,6 +101,7 @@ private:
     GalleryScreen galleryScreen_;
     DeviceCheckScreen deviceScreen_;
     SettingsScreen settingsScreen_;
+    ArtworkScreen artworkScreen_;
     ui::ToastManager toast_;
 
     PadState pad_ = {};

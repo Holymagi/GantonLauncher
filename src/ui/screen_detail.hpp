@@ -16,6 +16,7 @@ enum class DetailCmd {
     OpenUpdater,
     OpenGallery,
     ToggleAsiMode,
+    OpenArtwork,
     RescanByoa,
 };
 
@@ -47,7 +48,7 @@ private:
     bool otaManaged_ = true;
 
     // Focus navigation zones:
-    // zone 0: Action row (col 0 = MAIN, col 1 = Controller/ASI, col 2 = Settings)
+    // zone 0: Action row (col 0 = MAIN, col 1 = Artwork, col 2 = Controller/ASI, col 3 = Settings)
     // zone 1: Amber warning banner buttons (col 0 = Cek Perangkat, col 1 = OK) [when visible]
     // zone 2: Sub-tab body button / scrollable session list
     int focusZone_ = 0;
@@ -65,6 +66,7 @@ private:
     ui::TopBarModel topBar_;
     std::vector<ui::FooterItem> footerItems_;
     SDL_FRect playBtnRect_{0, 0, 0, 0};
+    SDL_FRect artBtnRect_{0, 0, 0, 0};
     SDL_FRect modBtnRect_{0, 0, 0, 0};
     SDL_FRect gearBtnRect_{0, 0, 0, 0};
     SDL_FRect otaPillRect_{0, 0, 0, 0};

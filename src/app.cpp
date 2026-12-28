@@ -36,6 +36,17 @@ void autoBackupCarlNxSavesQuiet() {
     closedir(d);
 }
 
+// Picture for a slot: one chosen in the artwork picker wins over a file placed by hand.
+std::string findSlotArt(ArtKind kind, const std::string& slotId) {
+    const std::string picked = ArtworkService::pickedPath(kind, slotId);
+    if (fsx::isFile(picked)) return picked;
+    const std::string base = ArtworkService::dirFor(kind) + "/" + slotId;
+    for (const char* ext : {".png", ".jpg"}) {
+        if (fsx::isFile(base + ext)) return base + ext;
+    }
+    return {};
+}
+
 } // namespace
 
 bool App::init(Renderer& r, const std::string& selfNroPath) {
@@ -63,6 +74,7 @@ bool App::init(Renderer& r, const std::string& selfNroPath) {
     audio_.init(settings_);
 
     updater_.init(selfNroPath);
+    artworkScreen_.init(updater_.networkReady());
     if (settings_.autoCheckOta && sysStatus_.wifiConnected) {
         updater_.startCheck(settings_.manifestUrl, games_);
     }
@@ -96,27 +108,44 @@ void App::rebuildArtwork(Renderer& r) {
     heroes_.assign(n, nullptr);
     heroPaths_.assign(n, std::string());
 
-    // 320px serves both the 236px focused tile and the 308px album art in the music player.
-    constexpr int kArtCover = 320;
-    const std::string coverDir = std::string(Settings::kDir) + "/covers/";
-    const std::string heroDir  = std::string(Settings::kDir) + "/heroes/";
     for (size_t i = 0; i < n; ++i) {
-        const GameDef& d = games_.def(i);
-        for (const char* ext : {".png", ".jpg"}) {
-            const std::string coverPath = coverDir + d.id + ext;
-            if (!covers_[i] && fsx::isFile(coverPath)) {
-                covers_[i] = art::loadUserCover(r.sdl(), coverPath, kArtCover);
-                coverIsArt_[i] = covers_[i] ? 1 : 0;
-            }
-            const std::string heroPath = heroDir + d.id + ext;
-            if (heroPaths_[i].empty() && fsx::isFile(heroPath)) heroPaths_[i] = heroPath;
-        }
-        if (!covers_[i]) covers_[i] = art::buildCover(r.sdl(), d.coverStyle, 256);
+        loadCover(r, i);
+        heroPaths_[i] = findSlotArt(ArtKind::Hero, games_.def(i).id);
         // Procedural banners are slow to draw, so prepare the needed ones at boot.
         if (heroPaths_[i].empty()) heroTexture(r, (int)i);
     }
     heroCur_ = heroWant_ = kHeroUtility;
     heroTex_ = heroTexture(r, kHeroUtility);
+}
+
+void App::loadCover(Renderer& r, size_t slot) {
+    const GameDef& d = games_.def(slot);
+    if (covers_[slot]) SDL_DestroyTexture(covers_[slot]);
+    covers_[slot] = nullptr;
+    // 320px serves both the 236px focused tile and the 308px album art in the music player.
+    const std::string path = findSlotArt(ArtKind::Cover, d.id);
+    if (!path.empty()) covers_[slot] = art::loadUserCover(r.sdl(), path, 320);
+    coverIsArt_[slot] = covers_[slot] ? 1 : 0;
+    if (!covers_[slot]) covers_[slot] = art::buildCover(r.sdl(), d.coverStyle, 256);
+}
+
+void App::reloadSlotArtwork(Renderer& r, int slot, ArtKind kind) {
+    if (slot < 0 || (size_t)slot >= games_.count()) return;
+    if (kind == ArtKind::Cover) {
+        loadCover(r, (size_t)slot);
+        return;
+    }
+    // Let go of every pointer to the old banner before its texture is destroyed.
+    heroPrevTex_ = nullptr;
+    heroMix_ = 1.f;
+    if (heroTex_ == heroes_[slot]) heroTex_ = nullptr;
+    if (heroes_[slot]) SDL_DestroyTexture(heroes_[slot]);
+    heroes_[slot] = nullptr;
+    heroPaths_[slot] = findSlotArt(ArtKind::Hero, games_.def((size_t)slot).id);
+    if (heroCur_ == slot || !heroTex_) {
+        heroCur_ = heroWant_ = slot;
+        heroTex_ = heroTexture(r, slot);
+    }
 }
 
 void App::freeArtwork() {
@@ -200,7 +229,8 @@ void App::updateHero(Renderer& r, float dt) {
 
 void App::shutdown() {
     // Strictly ordered teardown before romfsExit() and envSetNextLoad():
-    // 1. Stop network worker & sockets
+    // 1. Stop the artwork worker first (it borrows the updater's sockets), then the updater itself
+    artworkScreen_.shutdown();
     updater_.shutdown();
     // 2. Halt all audio streams, free Mix_Music handles, and close audio device
     audio_.shutdown();
@@ -224,6 +254,8 @@ void App::navigateTo(ActiveScreen next) {
 void App::navigateBack() {
     if (screen_ == ActiveScreen::Gallery) {
         galleryScreen_.onClose();
+    } else if (screen_ == ActiveScreen::Artwork) {
+        artworkScreen_.onClose();
     }
     if (screen_ != ActiveScreen::Home && screen_ != ActiveScreen::GameDetail) {
         screen_ = prevScreen_;
@@ -438,6 +470,10 @@ void App::handleDetailCmd(Renderer& r, DetailCmd cmd) {
         case DetailCmd::ToggleAsiMode:
             openSettingsScreen(r, SettingsTab::ModeModAsi, detail_.gameIndex());
             break;
+        case DetailCmd::OpenArtwork:
+            artworkScreen_.open(games_, detail_.gameIndex());
+            navigateTo(ActiveScreen::Artwork);
+            break;
         case DetailCmd::RescanByoa:
             games_.validateAll();
             updater_.syncLocalStates(games_);
@@ -556,6 +592,36 @@ void App::handleSettingsCmd(Renderer& r, SettingsCmd cmd) {
     }
 }
 
+void App::handleArtworkCmd(Renderer& r, ArtworkCmd cmd) {
+    switch (cmd) {
+        case ArtworkCmd::None:
+            break;
+        case ArtworkCmd::Back:
+            navigateBack();
+            break;
+        case ArtworkCmd::OpenDeviceCheck:
+            artworkScreen_.onClose();
+            openDeviceCheckScreen();
+            break;
+        case ArtworkCmd::ArtChanged:
+            reloadSlotArtwork(r, artworkScreen_.slot(), artworkScreen_.kind());
+            toast_.show(artworkScreen_.pendingToast(), ToastKind::Success, 2.8f);
+            break;
+        case ArtworkCmd::ToastInfo:
+            toast_.show(artworkScreen_.pendingToast(), ToastKind::Info, 2.6f);
+            break;
+        case ArtworkCmd::ToastSuccess:
+            toast_.show(artworkScreen_.pendingToast(), ToastKind::Success, 2.8f);
+            break;
+        case ArtworkCmd::ToastWarning:
+            toast_.show(artworkScreen_.pendingToast(), ToastKind::Warning, 3.8f);
+            break;
+        case ArtworkCmd::ToastError:
+            toast_.show(artworkScreen_.pendingToast(), ToastKind::Error, 4.0f);
+            break;
+    }
+}
+
 void App::handleDashboardButtons(Renderer& r, uint64_t down, uint64_t nav) {
     if (nav & HidNpadButton_AnyLeft) {
         dash_.move(-1);
@@ -606,6 +672,10 @@ void App::handleTap(Renderer& r, float x, float y) {
     }
     if (screen_ == ActiveScreen::Gallery) {
         handleGalleryCmd(galleryScreen_.handleTap(x, y, r.sdl()));
+        return;
+    }
+    if (screen_ == ActiveScreen::Artwork) {
+        handleArtworkCmd(r, artworkScreen_.handleTap(x, y));
         return;
     }
     if (screen_ == ActiveScreen::DeviceCheck) {
@@ -772,6 +842,11 @@ std::string App::run(Renderer& r) {
                 case ActiveScreen::DeviceCheck:
                     handleDeviceCmd(deviceScreen_.handleButtons(down));
                     break;
+                case ActiveScreen::Artwork:
+                    // Results first, so a press always acts on what is currently listed.
+                    handleArtworkCmd(r, artworkScreen_.update(dt, r.sdl()));
+                    handleArtworkCmd(r, artworkScreen_.handleButtons(down, nav));
+                    break;
                 case ActiveScreen::GameDetail:
                     handleDetailCmd(r, detail_.handleButtons(down, nav));
                     break;
@@ -851,6 +926,8 @@ std::string App::run(Renderer& r) {
                     musicScreen_.handleTouchUp(settings_);
                 } else if (screen_ == ActiveScreen::Gallery && wasDrag) {
                     galleryScreen_.handleTouchUp(totDx, totDy, wasDrag, r.sdl());
+                } else if (screen_ == ActiveScreen::Artwork && wasDrag) {
+                    artworkScreen_.handleTouchUp(totDx, totDy);
                 } else if (!wasDrag && !wasSlider) {
                     handleTap(r, touchLastX_, touchLastY_);
                 }
@@ -875,6 +952,7 @@ std::string App::run(Renderer& r) {
             case ActiveScreen::Gallery:     galleryScreen_.draw(r, ctx); break;
             case ActiveScreen::DeviceCheck: deviceScreen_.draw(r, ctx); break;
             case ActiveScreen::Settings:    settingsScreen_.draw(r, ctx); break;
+            case ActiveScreen::Artwork:     artworkScreen_.draw(r, ctx); break;
         }
         if (screenFadeIn_ < 0.99f) {
             r.fillRect({0.f, 0.f, (float)Renderer::W, (float)Renderer::H},

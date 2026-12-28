@@ -270,7 +270,7 @@ DetailCmd GameDetailScreen::handleButtons(uint64_t down, uint64_t nav) {
 
     // Horizontal navigation within active zone
     if (nav & HidNpadButton_AnyRight) {
-        if (focusZone_ == 0) focusCol_ = std::min(2, focusCol_ + 1);
+        if (focusZone_ == 0) focusCol_ = std::min(3, focusCol_ + 1);
         else if (focusZone_ == 1) focusCol_ = std::min(1, focusCol_ + 1);
     } else if (nav & HidNpadButton_AnyLeft) {
         if (focusZone_ == 0) focusCol_ = std::max(0, focusCol_ - 1);
@@ -283,8 +283,9 @@ DetailCmd GameDetailScreen::handleButtons(uint64_t down, uint64_t nav) {
                 if (curStatus_ == GameStatus::NroMissing && otaManaged_) return DetailCmd::OpenUpdater;
                 return DetailCmd::LaunchGame;
             }
-            if (focusCol_ == 1) return DetailCmd::ToggleAsiMode;
-            if (focusCol_ == 2) return DetailCmd::OpenSettings;
+            if (focusCol_ == 1) return DetailCmd::OpenArtwork;
+            if (focusCol_ == 2) return DetailCmd::ToggleAsiMode;
+            if (focusCol_ == 3) return DetailCmd::OpenSettings;
         } else if (focusZone_ == 1) {
             if (focusCol_ == 0) return DetailCmd::OpenDeviceCheck;
             if (focusCol_ == 1) {
@@ -321,14 +322,19 @@ DetailCmd GameDetailScreen::handleTap(float x, float y) {
         if (curStatus_ == GameStatus::NroMissing && otaManaged_) return DetailCmd::OpenUpdater;
         return DetailCmd::LaunchGame;
     }
-    if (ui::rectContains(modBtnRect_, x, y)) {
+    if (ui::rectContains(artBtnRect_, x, y)) {
         focusZone_ = 0;
         focusCol_ = 1;
+        return DetailCmd::OpenArtwork;
+    }
+    if (ui::rectContains(modBtnRect_, x, y)) {
+        focusZone_ = 0;
+        focusCol_ = 2;
         return DetailCmd::ToggleAsiMode;
     }
     if (ui::rectContains(gearBtnRect_, x, y)) {
         focusZone_ = 0;
-        focusCol_ = 2;
+        focusCol_ = 3;
         return DetailCmd::OpenSettings;
     }
     if (otaManaged_ && ui::rectContains(otaPillRect_, x, y)) {
@@ -418,11 +424,14 @@ void GameDetailScreen::draw(Renderer& r, const DashCtx& ctx) {
     drawMetaCol(440.f, L("WAKTU MAIN", "PLAYTIME"), playtimeShort(st));
     drawMetaCol(570.f, "FIRMWARE", "HOS " + ctx.status.hosVersion);
 
-    // Right side Controller (ASI) & Settings icon buttons
+    // Right side: Artwork, Controller (ASI) & Settings
     gearBtnRect_ = {ui::kRightX - 44.f, 306.f, 44.f, 44.f};
     modBtnRect_  = {gearBtnRect_.x - 10.f - 44.f, 306.f, 44.f, 44.f};
-    ui::drawIconButton(r, ctx, modBtnRect_, Icon::Gamepad, focusZone_ == 0 && focusCol_ == 1, 10.f);
-    ui::drawIconButton(r, ctx, gearBtnRect_, Icon::Gear, focusZone_ == 0 && focusCol_ == 2, 10.f);
+    artBtnRect_  = {modBtnRect_.x - 10.f - 142.f, 306.f, 142.f, 44.f};
+    ui::drawSecondaryButton(r, ctx, artBtnRect_, "Artwork", focusZone_ == 0 && focusCol_ == 1, Icon::Palette,
+                            Btn::None, 10.f);
+    ui::drawIconButton(r, ctx, modBtnRect_, Icon::Gamepad, focusZone_ == 0 && focusCol_ == 2, 10.f);
+    ui::drawIconButton(r, ctx, gearBtnRect_, Icon::Gear, focusZone_ == 0 && focusCol_ == 3, 10.f);
 
     // 3. Per-Game Centered OTA Status Pill (fixes v0.3.0 OTA status context bug)
     UpdateProgress prog;

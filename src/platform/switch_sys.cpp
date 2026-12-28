@@ -231,6 +231,27 @@ bool sharedFont(int type, const void** data, size_t* size) {
     return true;
 }
 
+KeyboardResult keyboard(const char* header, const char* sub, const std::string& initial, uint32_t maxLen,
+                        std::string& out) {
+    SwkbdConfig kbd;
+    if (R_FAILED(swkbdCreate(&kbd, 0))) return KeyboardResult::Unavailable;
+    swkbdConfigMakePresetDefault(&kbd);
+    swkbdConfigSetHeaderText(&kbd, header);
+    swkbdConfigSetSubText(&kbd, sub);
+    swkbdConfigSetInitialText(&kbd, initial.c_str());
+    swkbdConfigSetStringLenMax(&kbd, maxLen);
+    std::string buf((size_t)maxLen * 4 + 1, '\0'); // UTF-8
+    const Result rc = swkbdShow(&kbd, &buf[0], buf.size());
+    swkbdClose(&kbd);
+    if (R_FAILED(rc)) {
+        // libnx reports "closed with cancel" as its own error code.
+        return rc == MAKERESULT(Module_Libnx, LibnxError_LibAppletBadExit) ? KeyboardResult::Cancelled
+                                                                          : KeyboardResult::Unavailable;
+    }
+    out.assign(buf.c_str());
+    return KeyboardResult::Ok;
+}
+
 bool canChainload() {
     return envHasNextLoad();
 }

@@ -26,6 +26,14 @@ Without artwork the launcher draws its own procedural covers and banners. To use
 - `sdmc:/switch/GantonLauncher/covers/<id>.png|.jpg` — square 1:1 tile (512x512 recommended)
 - `sdmc:/switch/GantonLauncher/heroes/<id>.png|.jpg` — wide banner (1280x413 recommended, same shape as 1920x620)
 
+### Artwork picker
+Open a game and choose **Artwork** to pick a cover or hero from:
+
+- **SD Card** — any `.png`, `.jpg` or `.webp` (up to 4096 px per side) in `sdmc:/switch/GantonLauncher/artwork/`
+- **SteamGridDB** (optional) — needs your own free API key from steamgriddb.com. Enter it in the picker, or save it as the only line of `sdmc:/switch/GantonLauncher/steamgriddb.key`. The key is stored unencrypted in that file and is sent only to the SteamGridDB API, never to image servers.
+
+The picked image is saved as `<id>.picked.jpg` next to your own files and takes priority over them; your files are never overwritten. **Restore** in the picker removes it again. Previews are kept in `cache/`, which *Clear Cache* empties without touching `covers/` or `heroes/`.
+
 Slot ids: `carlnx`, `revc`, `gta3`, `super3dxplus_nx`, `reborn3dxplus`, and `custom_<file name without .nro>`.
 
 ## Building (devkitPro / MSYS2)

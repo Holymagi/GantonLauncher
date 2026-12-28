@@ -38,7 +38,10 @@ set(GL_SOURCES
     src/config/games.cpp
     src/config/settings.cpp
     src/diag/device_report.cpp
+    src/media/artwork_service.cpp
     src/media/gallery.cpp
+    src/media/image_file.cpp
+    src/net/http.cpp
     src/net/sha256.cpp
     src/net/updater.cpp
     src/platform/switch_sys.cpp
@@ -49,6 +52,7 @@ set(GL_SOURCES
     src/ui/icons.cpp
     src/ui/components.cpp
     src/ui/dashboard.cpp
+    src/ui/screen_artwork.cpp
     src/ui/screen_detail.cpp
     src/ui/screen_device.cpp
     src/ui/screen_settings.cpp

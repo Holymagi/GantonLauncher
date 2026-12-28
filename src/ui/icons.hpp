@@ -13,6 +13,7 @@ enum class Icon {
     Check, Cross,
     // v0.4.0 additions
     Plus, Clock, Folder, SdCard, Info, Palette, Sidebar, Warn, Download, Trash,
+    Search,
     Count
 };
 

@@ -13,6 +13,7 @@ struct GameDef {
     std::string title;
     std::string subtitle;
     std::string installDir;
+    std::string artQuery;         // game name to look up on SteamGridDB, empty = use the title
     std::string vanillaNro;       // empty = path not known yet (only valid for futureSlot)
     std::string altNro;           // optional second location, used only when vanillaNro is absent
     std::string moddedNro;        // primary v0.4.0 ASI loader path (e.g. sdmc:/switch/CarlNX-ASI/CarlNX-ASI.nro)

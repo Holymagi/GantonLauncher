@@ -86,6 +86,7 @@ void GameRegistry::loadDefaults() {
     carl.id              = "carlnx";
     carl.title           = "CarlNX";
     carl.subtitle        = "GTA: SA PC v1.0";
+    carl.artQuery        = "Grand Theft Auto: San Andreas";
     carl.installDir      = "sdmc:/switch/CarlNX";
     carl.vanillaNro      = "sdmc:/switch/CarlNX/gta_sa.nro";
     // v0.4.0 primary ASI path + seamless v0.3.0 fallback
@@ -106,6 +107,7 @@ void GameRegistry::loadDefaults() {
     vice.id          = "revc";
     vice.title       = "GTA: Vice City";
     vice.subtitle    = "reVC";
+    vice.artQuery    = "Grand Theft Auto: Vice City";
     vice.installDir  = "sdmc:/switch/reVC";
     vice.vanillaNro  = "sdmc:/switch/reVC/reVC.nro";
     vice.otaManaged  = false;
@@ -116,6 +118,7 @@ void GameRegistry::loadDefaults() {
     gta3.id          = "gta3";
     gta3.title       = "GTA III";
     gta3.subtitle    = "re3";
+    gta3.artQuery    = "Grand Theft Auto III";
     gta3.installDir  = "sdmc:/switch/gta3-nx";
     gta3.vanillaNro  = "sdmc:/switch/gta3-nx/gta3-nx.nro";
     gta3.altNro      = "sdmc:/switch/re3/re3.nro";   // classic re3-nx location
@@ -127,6 +130,7 @@ void GameRegistry::loadDefaults() {
     s3dx.id          = "super3dxplus_nx";
     s3dx.title       = "Super3DX+NX";
     s3dx.subtitle    = "WMMT 3DX+";
+    s3dx.artQuery    = "Wangan Midnight Maximum Tune 3DX+";
     s3dx.installDir  = "sdmc:/switch/Super3DXPlus-NX";
     s3dx.vanillaNro  = "sdmc:/switch/Super3DXPlus-NX/Super3DXPlus-NX.nro";
     s3dx.channel     = "STABLE";
@@ -137,6 +141,7 @@ void GameRegistry::loadDefaults() {
     reborn.id         = "reborn3dxplus";
     reborn.title      = "reborn3DX+";
     reborn.subtitle   = "Project Ganton";
+    reborn.artQuery   = "Wangan Midnight Maximum Tune 3DX+";
     reborn.installDir = "sdmc:/switch/reborn3DXPlus";
     reborn.vanillaNro = "sdmc:/switch/reborn3DXPlus/reborn3DXPlus.nro";
     reborn.futureSlot = true;

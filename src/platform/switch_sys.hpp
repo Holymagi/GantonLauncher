@@ -41,6 +41,11 @@ bool checkWifiOnline(std::string* outTechDetail = nullptr);
 // Shared fonts (pl:u). Returns false if unavailable (e.g. some emulators).
 bool sharedFont(int type, const void** data, size_t* size);
 
+// System on-screen keyboard. Blocks until the user confirms or cancels.
+enum class KeyboardResult { Ok, Cancelled, Unavailable };
+KeyboardResult keyboard(const char* header, const char* sub, const std::string& initial, uint32_t maxLen,
+                        std::string& out);
+
 // True when launched from hbloader / hbmenu (envSetNextLoad usable).
 bool canChainload();
 
