@@ -1705,10 +1705,11 @@ void SettingsScreen::drawOta(Renderer& r, const DashCtx& ctx) {
 
     const UpdateItem* sel = items.empty() ? nullptr : &items[(size_t)otaSelectedComponent_];
 
-    // Monogram emblem box (CNX / HUB / 3DX / RBN)
+    // Monogram emblem box (CNX / LNX / HUB / 3DX / RBN)
     const char* mono = "HUB";
     if (sel) {
         if (sel->id == "carlnx") mono = "CNX";
+        else if (sel->id == "gta3") mono = "LNX";
         else if (sel->id == "super3dxplus_nx") mono = "3DX";
         else if (sel->id == "reborn3dxplus") mono = "RBN";
     }
@@ -1846,8 +1847,9 @@ void SettingsScreen::drawOta(Renderer& r, const DashCtx& ctx) {
                  "Loading the component list from the manifest..."), listCard.x + 22.f,
                listCard.y + listCard.h * 0.5f, 14, kMuted);
     } else {
-        const float rH = listCard.h / (float)std::max<size_t>(1, std::min<size_t>(4, items.size()));
-        for (size_t i = 0; i < std::min<size_t>(4, items.size()); ++i) {
+        // Launcher + the OTA-managed games; the list never scrolls, so every item gets a row.
+        const float rH = listCard.h / (float)items.size();
+        for (size_t i = 0; i < items.size(); ++i) {
             const UpdateItem& it = items[i];
             SDL_FRect rrc{listCard.x + 6.f, listCard.y + i * rH, listCard.w - 12.f, rH};
             panelHits_.push_back({3 + (int)i, 0, rrc});

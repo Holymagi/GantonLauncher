@@ -7,7 +7,7 @@ Open-source (`GPL-3.0-or-later`, strictly **BYOA — Bring Your Own Assets**) na
 ## Supported Slots
 1. **CarlNX** — *GTA: San Andreas (PC v1.0)* (`sdmc:/switch/CarlNX/gta_sa.nro` + optional ASI Loader in `sdmc:/switch/CarlNX-ASI/CarlNX-ASI.nro` with paired `gta_sa.elf.symbols.txt`)
 2. **GTA: Vice City** — *reVC*, installed manually (`sdmc:/switch/reVC/reVC.nro`)
-3. **GTA III** — *re3*, installed manually (`sdmc:/switch/gta3-nx/gta3-nx.nro`, or `sdmc:/switch/re3/re3.nro` if the first is absent)
+3. **LibertyNX** — *GTA III* (`sdmc:/switch/LibertyNX/LibertyNX.nro`). Needs your own `anim`, `audio`, `data`, `models`, `text` and `txd` folders from GTA III for PC in the same folder. An older `gta3-nx` or `re3` folder is no longer detected and is never changed: copy the game files from it, then get `LibertyNX.nro` in the launcher or from its [releases](https://github.com/Holymagi/LibertyNX/releases).
 4. **Super3DX+NX** — *WMMT 3DX+* (`sdmc:/switch/Super3DXPlus-NX/Super3DXPlus-NX.nro`)
 5. **reborn3DX+** — Upcoming Project Ganton slot (`sdmc:/switch/reborn3DXPlus/reborn3DXPlus.nro`)
 6. **+ Game Custom** — User-added homebrew `.nro` entries in `sdmc:/switch/GantonLauncher/custom/`

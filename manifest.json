@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-28T00:00:00Z",
+  "updated_at": "2027-01-01T00:00:00Z",
   "policy": "100% Free, GPL-3.0-or-later, Strictly BYOA (binaries & symbols only)",
   "launcher": {
     "version": "0.5.0",
     "nro_url": "https://github.com/Holymagi/GantonLauncher/releases/download/0.5.0/GantonLauncher.nro",
-    "nro_sha256": "426439883bda172aaee5ab43b63d49a4bb4342f3cba9484c1113f84384ee7fea"
+    "nro_sha256": "3ef6da359b796304d6a0f5175a9a2eae7069853d0e0e7f2ca4a1eb7727d972c0"
   },
   "games": [
     {
@@ -26,23 +26,54 @@
         "text"
       ],
       "latest": {
-        "version": "0.8.1",
-        "tag": "v0.8.1",
-        "channel": "BETA",
-        "changelog_short": "Dynamic Streaming Budget, Texture Recycler & Proper 16:9 Widescreen Fix.",
+        "version": "1.0.1",
+        "tag": "v1.0.1",
+        "channel": "STABLE",
+        "changelog_short": "CarlNX Signature Sky, steady lighting at high speed & a new FPS bar.",
         "artifacts": [
           {
             "name": "gta_sa.nro",
             "dest": "sdmc:/switch/CarlNX/gta_sa.nro",
-            "url": "https://github.com/Holymagi/CarlNX/releases/download/v0.8.1/gta_sa.nro",
-            "sha256": "c85fb50cc464f137fd0fa674588485a939265b43416a0e0308302beb3c814285"
+            "url": "https://github.com/Holymagi/CarlNX/releases/download/v1.0.1/gta_sa.nro",
+            "sha256": "462ee70af695d04a70cc62eb22832359856ee3bd7f3a6cc69511e191ebfe6c10"
           },
           {
             "name": "gta_sa.elf.symbols.txt",
             "dest": "sdmc:/switch/CarlNX/gta_sa.elf.symbols.txt",
-            "url": "https://github.com/Holymagi/CarlNX/releases/download/v0.8.1/gta_sa.elf.symbols.txt",
-            "sha256": "6096ec7edf5d720c5b7cb8c37f2847977e6cb2f933ef2f4724f2a3777b8af8b6",
+            "url": "https://github.com/Holymagi/CarlNX/releases/download/v1.0.1/gta_sa.elf.symbols.txt",
+            "sha256": "f80da3e81403f52a823036eb965f44c7a9ffdd204b0f6d556494d0fd52d6b9fe",
             "optional": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "gta3",
+      "title": "LibertyNX",
+      "subtitle": "GTA III",
+      "repo": "Holymagi/LibertyNX",
+      "install_dir": "sdmc:/switch/LibertyNX",
+      "vanilla_nro": "sdmc:/switch/LibertyNX/LibertyNX.nro",
+      "requires_full_ram": true,
+      "byoa_required_dirs": [
+        "anim",
+        "audio",
+        "data",
+        "models",
+        "text",
+        "txd"
+      ],
+      "latest": {
+        "version": "0.1.0",
+        "tag": "v0.1.0",
+        "channel": "BETA",
+        "changelog_short": "First release: upstream crash fixes, safe saves & a performance overlay.",
+        "artifacts": [
+          {
+            "name": "LibertyNX.nro",
+            "dest": "sdmc:/switch/LibertyNX/LibertyNX.nro",
+            "url": "https://github.com/Holymagi/LibertyNX/releases/download/v0.1.0/LibertyNX.nro",
+            "sha256": "f0848555d5f4aedd3da5634cdd617cf0ffd82d85e9f2de124221ab7a47ff9b9b"
           }
         ]
       }

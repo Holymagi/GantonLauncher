@@ -35,6 +35,11 @@ struct SemVer {
     std::string prerelease;
 };
 
+bool isCommitHash(const std::string& s) {
+    return s.size() >= 7 && s.size() <= 40 &&
+           s.find_first_not_of("0123456789abcdef") == std::string::npos;
+}
+
 SemVer parseSemVer(const std::string& raw) {
     SemVer v;
     size_t i = 0;
@@ -64,6 +69,8 @@ SemVer parseSemVer(const std::string& raw) {
         ++i;
         size_t end = raw.find_first_of("+ \t\r\n", i);
         v.prerelease = raw.substr(i, end == std::string::npos ? std::string::npos : end - i);
+        // "0.1.0-877a78de9" is release 0.1.0 with its git commit, not a pre-release like "-rc1".
+        if (isCommitHash(v.prerelease)) v.prerelease.clear();
     }
     return v;
 }

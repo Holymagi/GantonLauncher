@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-28T00:00:00Z",
+  "updated_at": "2027-01-01T00:00:00Z",
   "policy": "100% Free, GPL-3.0-or-later, Strictly BYOA (binaries & symbols only)",
   "launcher": {
     "version": "0.5.0",
@@ -26,23 +26,54 @@
         "text"
       ],
       "latest": {
-        "version": "0.8.1",
-        "tag": "v0.8.1",
-        "channel": "BETA",
-        "changelog_short": "Proper 16:9 Widescreen Fix, Memory/Streaming Audit, Mission Selector & Cutscene Skins.",
+        "version": "1.0.1",
+        "tag": "v1.0.1",
+        "channel": "STABLE",
+        "changelog_short": "CarlNX Signature Sky, steady lighting at high speed & a new FPS bar.",
         "artifacts": [
           {
             "name": "gta_sa.nro",
             "dest": "sdmc:/switch/CarlNX/gta_sa.nro",
-            "url": "https://github.com/Holymagi/CarlNX/releases/download/v0.8.1/gta_sa.nro",
+            "url": "https://github.com/Holymagi/CarlNX/releases/download/v1.0.1/gta_sa.nro",
             "sha256": "REPLACE_WITH_64_HEX_SHA256"
           },
           {
             "name": "gta_sa.elf.symbols.txt",
             "dest": "sdmc:/switch/CarlNX/gta_sa.elf.symbols.txt",
-            "url": "https://github.com/Holymagi/CarlNX/releases/download/v0.8.1/gta_sa.elf.symbols.txt",
+            "url": "https://github.com/Holymagi/CarlNX/releases/download/v1.0.1/gta_sa.elf.symbols.txt",
             "sha256": "REPLACE_WITH_64_HEX_SHA256",
             "optional": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "gta3",
+      "title": "LibertyNX",
+      "subtitle": "GTA III",
+      "repo": "Holymagi/LibertyNX",
+      "install_dir": "sdmc:/switch/LibertyNX",
+      "vanilla_nro": "sdmc:/switch/LibertyNX/LibertyNX.nro",
+      "requires_full_ram": true,
+      "byoa_required_dirs": [
+        "anim",
+        "audio",
+        "data",
+        "models",
+        "text",
+        "txd"
+      ],
+      "latest": {
+        "version": "0.1.0",
+        "tag": "v0.1.0",
+        "channel": "BETA",
+        "changelog_short": "First release: upstream crash fixes, safe saves & a performance overlay.",
+        "artifacts": [
+          {
+            "name": "LibertyNX.nro",
+            "dest": "sdmc:/switch/LibertyNX/LibertyNX.nro",
+            "url": "https://github.com/Holymagi/LibertyNX/releases/download/v0.1.0/LibertyNX.nro",
+            "sha256": "REPLACE_WITH_64_HEX_SHA256"
           }
         ]
       }

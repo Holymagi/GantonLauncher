@@ -4,9 +4,9 @@
 #include "platform/nro_meta.hpp"
 #include "ui/i18n.hpp"
 #include "util/fs.hpp"
+#include "util/log_stamp.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
@@ -21,22 +21,7 @@ int parseLastLogUptimeSec(const std::string& logPath) {
     if (logPath.empty() || !fsx::isFile(logPath)) return -1;
     std::vector<std::string> tail = fsx::tailLines(logPath, 4096, 28);
     int best = -1;
-    for (const std::string& line : tail) {
-        if (line.size() >= 11 && line[0] == '[' && std::isdigit((unsigned char)line[1])) {
-            size_t colon = line.find(':', 1);
-            size_t dot = (colon != std::string::npos) ? line.find('.', colon + 1) : std::string::npos;
-            size_t close = (dot != std::string::npos) ? line.find(']', dot + 1) : std::string::npos;
-            if (colon != std::string::npos && dot != std::string::npos &&
-                close != std::string::npos && close <= 14) {
-                long mins = std::strtol(line.c_str() + 1, nullptr, 10);
-                long secs = std::strtol(line.c_str() + colon + 1, nullptr, 10);
-                if (mins >= 0 && secs >= 0 && secs < 60) {
-                    int tot = (int)(mins * 60 + secs);
-                    if (tot > best) best = tot;
-                }
-            }
-        }
-    }
+    for (const std::string& line : tail) best = std::max(best, logStampSec(line));
     return best;
 }
 
@@ -97,7 +82,7 @@ void GameRegistry::loadDefaults() {
     carl.altSymbolsFile  = "sdmc:/switch/CarlNX-ASI/gta_sa.elf.symbols.txt";
     carl.logFile         = "sdmc:/switch/CarlNX/user/carlnx.log";
     carl.prevLogFile     = "sdmc:/switch/CarlNX/user/carlnx.prev.log";
-    carl.channel         = "BETA";
+    carl.channel         = "STABLE";
     carl.requiredDirs    = {"anim", "audio", "data", "models", "text"};
     carl.coverStyle      = 0;
     defs_.push_back(carl);
@@ -116,13 +101,15 @@ void GameRegistry::loadDefaults() {
 
     GameDef gta3;
     gta3.id          = "gta3";
-    gta3.title       = "GTA III";
-    gta3.subtitle    = "re3";
+    gta3.title       = "LibertyNX";
+    gta3.subtitle    = "GTA III";
     gta3.artQuery    = "Grand Theft Auto III";
-    gta3.installDir  = "sdmc:/switch/gta3-nx";
-    gta3.vanillaNro  = "sdmc:/switch/gta3-nx/gta3-nx.nro";
-    gta3.altNro      = "sdmc:/switch/re3/re3.nro";   // classic re3-nx location
-    gta3.otaManaged  = false;
+    gta3.installDir  = "sdmc:/switch/LibertyNX";
+    gta3.vanillaNro  = "sdmc:/switch/LibertyNX/LibertyNX.nro";
+    gta3.logFile     = "sdmc:/switch/LibertyNX/libertynx.log";
+    gta3.prevLogFile = "sdmc:/switch/LibertyNX/libertynx.previous.log";
+    gta3.channel     = "BETA";
+    gta3.requiredDirs = {"anim", "audio", "data", "models", "text", "txd"};
     gta3.coverStyle  = 2;
     defs_.push_back(gta3);
 
@@ -232,7 +219,7 @@ void GameRegistry::validate(size_t i) {
         if (!c.ok) st.missing.push_back(c.name);
         st.dirs.push_back(c);
 
-        if (dir == "audio") {
+        if (d.id == "carlnx" && dir == "audio") {
             DirCheck s;
             s.name = "audio/streams/";
             s.files = fsx::countFiles(full + "/streams");

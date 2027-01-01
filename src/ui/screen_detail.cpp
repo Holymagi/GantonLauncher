@@ -5,6 +5,7 @@
 #include "diag/device_report.hpp"
 #include "media/gallery.hpp"
 #include "util/fs.hpp"
+#include "util/log_stamp.hpp"
 
 #include <switch.h>
 
@@ -34,7 +35,7 @@ std::string shortDateFromFile(const std::string& path) {
 }
 
 bool parseSessionCardFromLog(const std::string& logPath, const char* tagLabel,
-                             bool hostIsEmuOrNoClock, SessionLogCard& outCard) {
+                             bool hostIsEmuOrNoClock, bool carlnxStats, SessionLogCard& outCard) {
     if (logPath.empty() || !fsx::isFile(logPath)) return false;
 
     std::string raw;
@@ -54,20 +55,7 @@ bool parseSessionCardFromLog(const std::string& logPath, const char* tagLabel,
     std::string envLabel = hostIsEmuOrNoClock ? "Emulator / Clock N/A" : "Real Switch";
 
     for (const std::string& ln : lines) {
-        if (ln.size() >= 11 && ln[0] == '[' && std::isdigit((unsigned char)ln[1])) {
-            size_t c1 = ln.find(':', 1);
-            size_t d1 = (c1 != std::string::npos) ? ln.find('.', c1 + 1) : std::string::npos;
-            size_t cl = (d1 != std::string::npos) ? ln.find(']', d1 + 1) : std::string::npos;
-            if (c1 != std::string::npos && d1 != std::string::npos && cl != std::string::npos &&
-                cl <= 14) {
-                long mm = std::strtol(ln.c_str() + 1, nullptr, 10);
-                long ss = std::strtol(ln.c_str() + c1 + 1, nullptr, 10);
-                if (mm >= 0 && ss >= 0 && ss < 60) {
-                    int tot = (int)(mm * 60 + ss);
-                    if (tot > durSec) durSec = tot;
-                }
-            }
-        }
+        durSec = std::max(durSec, logStampSec(ln));
         if (ln.find("env=emulator") != std::string::npos) {
             envLabel = "Emulator";
         }
@@ -77,6 +65,16 @@ bool parseSessionCardFromLog(const std::string& logPath, const char* tagLabel,
             if (v > 0.1 && v < 240.0) {
                 fpsSum += v;
                 ++fpsCnt;
+            }
+        }
+        // LibertyNX sums up the whole session in one line when it closes
+        size_t af = ln.find("[stats] whole session");
+        if (af != std::string::npos) af = ln.find("AVG FPS ", af);
+        if (af != std::string::npos) {
+            double v = std::strtod(ln.c_str() + af + 8, nullptr);
+            if (v > 0.1 && v < 240.0) {
+                fpsSum = v;
+                fpsCnt = 1;
             }
         }
         size_t hp = ln.find("free_heap=");
@@ -89,7 +87,8 @@ bool parseSessionCardFromLog(const std::string& logPath, const char* tagLabel,
             ++poolFull;
         }
         if (ln.find("Clean shutdown completed") != std::string::npos ||
-            ln.find("Log flushed and closed cleanly") != std::string::npos) {
+            ln.find("Log flushed and closed cleanly") != std::string::npos ||
+            ln.find("] Clean exit") != std::string::npos) {
             cleanExit = true;
         }
         if (ln.find("[CRASH]") != std::string::npos || ln.find("[FATAL]") != std::string::npos) {
@@ -149,6 +148,12 @@ bool parseSessionCardFromLog(const std::string& logPath, const char* tagLabel,
                       tagLabel, heapStr.c_str(), longFrames);
         outCard.tone = ui::BadgeTone::Amber;
     }
+    if (!carlnxStats) { // only CarlNX logs heap, long frames and full pools
+        std::snprintf(subBuf, sizeof(subBuf), "%s: %s", tagLabel,
+                      crashed     ? L("CRASH terdeteksi", "CRASH detected")
+                      : cleanExit ? "0 crash"
+                                  : L("Keluar paksa / belum selesai", "Force-closed / unfinished"));
+    }
     outCard.subline = subBuf;
     return true;
 }
@@ -183,11 +188,14 @@ void GameDetailScreen::refreshSessions(const GameRegistry& games, const sys::Sta
 
     const GameDef& d = games.def((size_t)gameIdx_);
     SessionLogCard c1, c2;
-    if (parseSessionCardFromLog(d.logFile, L("Sesi Terakhir", "Last Session"), sysStatus.isEmuOrNoClock, c1)) {
+    const bool carlnxStats = d.id == "carlnx";
+    if (parseSessionCardFromLog(d.logFile, L("Sesi Terakhir", "Last Session"), sysStatus.isEmuOrNoClock,
+                                carlnxStats, c1)) {
         sessions_.push_back(std::move(c1));
     }
     if (parseSessionCardFromLog(d.prevLogFile, L("Sesi Sebelumnya",
-                                                 "Previous Session"), sysStatus.isEmuOrNoClock, c2)) {
+                                                 "Previous Session"), sysStatus.isEmuOrNoClock,
+                                carlnxStats, c2)) {
         sessions_.push_back(std::move(c2));
     }
 
